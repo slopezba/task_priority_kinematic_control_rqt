@@ -199,6 +199,24 @@ class CartesianTabTest(unittest.TestCase):
         self.complete(handle)
         self.assertTrue(spin.isEnabled())
 
+    def test_orientation_phase_distance_keeps_the_current_one_by_default(self):
+        spin = self.tab.phase_distance_spin
+        self.assertEqual(spin.text(), "Current distance")
+        self.assertEqual(self.tab._goal_from_fields().orientation_phase_distance, -1.0)
+        spin.setValue(0.2)
+        self.assertAlmostEqual(self.tab._goal_from_fields().orientation_phase_distance, 0.2)
+        spin.setValue(0.0)
+        with self.assertRaises(ValueError):
+            self.tab._goal_from_fields()
+
+    def test_tolerance_ramp_is_off_by_default_and_bounded(self):
+        spin = self.tab.tolerance_ramp_spin
+        self.assertEqual(self.tab._goal_from_fields().tolerance_ramp, 0.0)
+        spin.setValue(0.5)
+        self.assertEqual(self.tab._goal_from_fields().tolerance_ramp, 0.5)
+        spin.setValue(3.0)
+        self.assertEqual(spin.value(), 1.0)
+
     def test_invalid_input_never_creates_action_client(self):
         for text in ("inf", "not a number"):
             self.tab.roll_edit.setText(text)

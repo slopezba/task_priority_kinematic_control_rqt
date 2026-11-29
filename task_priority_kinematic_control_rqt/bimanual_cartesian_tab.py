@@ -198,6 +198,21 @@ class BimanualCartesianTab(QWidget):
         self.orientation_fraction_spin.setToolTip(
             "Share of the trajectory used to correct the pointing axes and the roll before the "
             "distance changes: 0.4 = the first 40%. Zero changes everything simultaneously")
+        # The minimum is the "keep the current distance" entry.
+        self.phase_distance_spin = QDoubleSpinBox()
+        self.phase_distance_spin.setDecimals(3)
+        self.phase_distance_spin.setRange(-0.01, 100.0)
+        self.phase_distance_spin.setSingleStep(0.01)
+        self.phase_distance_spin.setSpecialValueText("Current distance")
+        self.phase_distance_spin.setValue(self.phase_distance_spin.minimum())
+        self.phase_distance_spin.setToolTip(
+            "Distance between both tools [m] to reach at the end of the orientation phase; "
+            "then the trajectory goes to Distance. Ignored when Orientation Phase is 0")
+        self.tolerance_ramp_spin = self._spin(0.0, 1.0, 0.05)
+        self.tolerance_ramp_spin.setDecimals(3)
+        self.tolerance_ramp_spin.setToolTip(
+            "Relaxes pointing and roll tolerances while the tools are close: 0 keeps them equal "
+            "at every distance, 1 multiplies them up to 100 times (capped by the planner YAML)")
         self.backend_combo = QComboBox()
         for label, value in (("Server default", ""), ("Controller", "controller"),
                              ("Task", "task"), ("Facing", "facing")):
@@ -232,7 +247,9 @@ class BimanualCartesianTab(QWidget):
         form.addRow("Pointing Tolerance [rad]", self.pointing_tolerance_spin)
         form.addRow("Roll Tolerance [rad]", self.roll_tolerance_spin)
         form.addRow("Distance Tolerance [m]", self.distance_tolerance_spin)
+        form.addRow("Tolerance Ramp [0..1]", self.tolerance_ramp_spin)
         form.addRow("Orientation Phase [0..1)", self.orientation_fraction_spin)
+        form.addRow("Orientation Phase Distance [m]", self.phase_distance_spin)
         form.addRow("Cartesian Step [m]", self.step_spin)
         form.addRow("Planning Time [s]", self.planning_time_spin)
         form.addRow("Velocity Scaling [0..1]", self.velocity_scaling_spin)
@@ -273,7 +290,7 @@ class BimanualCartesianTab(QWidget):
             self.distance_tolerance_spin, self.read_pose_button, self.step_spin,
             self.planning_time_spin, self.velocity_scaling_spin, self.acceleration_scaling_spin,
             self.backend_combo, self.execute_checkbox, self.optimize_checkbox,
-            self.orientation_fraction_spin,
+            self.orientation_fraction_spin, self.phase_distance_spin, self.tolerance_ramp_spin,
         ]
         self._markers = PlanningMarkerEditor(self, form, bimanual=True)
         self._update_controls()
@@ -395,6 +412,11 @@ class BimanualCartesianTab(QWidget):
         goal.distance_tolerance = self.distance_tolerance_spin.value()
         fraction = self.orientation_fraction_spin.value()
         goal.facing_orientation_fraction = fraction if fraction >= 0.0 else -1.0
+        phase_distance = self.phase_distance_spin.value()
+        if phase_distance == 0.0:
+            raise ValueError("Orientation Phase Distance must be positive or Current distance")
+        goal.orientation_phase_distance = phase_distance if phase_distance > 0.0 else -1.0
+        goal.tolerance_ramp = self.tolerance_ramp_spin.value()
         goal.cartesian_step = self.step_spin.value()
         goal.planning_time = self.planning_time_spin.value()
         goal.velocity_scaling = self.velocity_scaling_spin.value()
