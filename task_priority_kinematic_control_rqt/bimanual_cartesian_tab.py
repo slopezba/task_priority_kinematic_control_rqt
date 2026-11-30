@@ -226,14 +226,15 @@ class BimanualCartesianTab(QWidget):
         self.optimize_checkbox = QCheckBox("Optimize whole trajectory (robot_nominal)")
         self.optimize_checkbox.setToolTip(
             "Plan the whole facing trajectory with the controller's Task Priority hierarchy "
-            "(the same global planner as the single-arm mode). Requires the Facing backend; "
-            "tracking tolerances come from the planner's execution.facing_* parameters.")
+            "(the same global planner as the single-arm mode). Requires the Facing backend "
+            "and STPIK; tracking tolerances come from the planner's execution.facing_* parameters.")
         self.stpik_checkbox = QCheckBox("Use STPIK")
         self.stpik_checkbox.setChecked(True)
         self.stpik_checkbox.setToolTip(
             "Facing execution: simulate the facing hierarchy with STPIK before streaming. "
             "Unchecked skips offline validation; execution still monitors tracking.")
         self.backend_combo.currentIndexChanged.connect(lambda _index: self._update_controls())
+        self.optimize_checkbox.toggled.connect(self._optimize_changed)
 
         form.addRow("Action", self.action_edit)
         form.addRow("Execute Pending Service", self.execute_service_edit)
@@ -342,6 +343,11 @@ class BimanualCartesianTab(QWidget):
             row.addWidget(spin)
         return spins, row
 
+    def _optimize_changed(self, checked):
+        if checked:
+            self.stpik_checkbox.setChecked(True)
+        self._update_controls()
+
     def _update_controls(self):
         if self._closed:
             return
@@ -350,7 +356,8 @@ class BimanualCartesianTab(QWidget):
             widget.setEnabled(editable)
         self.send_button.setEnabled(editable)
         if hasattr(self, "stpik_checkbox"):
-            self.stpik_checkbox.setEnabled(editable and self.backend_combo.currentData() in ("", "facing"))
+            self.stpik_checkbox.setEnabled(editable and self.backend_combo.currentData() in ("", "facing")
+                                           and not self.optimize_checkbox.isChecked())
         self.execute_button.setEnabled(
             self._waiting and self._goal_handle is not None and
             self._execute_future is None and not self._cancel_requested and not self._closed)

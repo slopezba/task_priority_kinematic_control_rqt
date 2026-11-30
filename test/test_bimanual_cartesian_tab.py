@@ -179,6 +179,14 @@ class CartesianTabTest(unittest.TestCase):
         self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("facing"))
         self.assertTrue(self.tab._goal_from_fields().optimize_trajectory_nominal)
 
+    def test_whole_trajectory_optimization_forces_and_locks_stpik(self):
+        self.tab.stpik_checkbox.setChecked(False)
+        self.tab.optimize_checkbox.setChecked(True)
+        self.assertFalse(self.tab.stpik_checkbox.isEnabled())
+        self.assertTrue(self.tab._goal_from_fields().use_stpik)
+        self.tab.optimize_checkbox.setChecked(False)
+        self.assertTrue(self.tab.stpik_checkbox.isEnabled())
+
     def test_default_pointing_axes(self):
         goal = self.tab._goal_from_fields()
         self.assertEqual((goal.left_pointing_axis.z, goal.right_pointing_axis.z), (1.0, -1.0))
