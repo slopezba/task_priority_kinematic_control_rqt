@@ -187,6 +187,37 @@ class CartesianTabTest(unittest.TestCase):
         self.tab.optimize_checkbox.setChecked(False)
         self.assertTrue(self.tab.stpik_checkbox.isEnabled())
 
+    def test_initial_posture_requires_facing_and_forces_stpik(self):
+        self.assertFalse(self.tab._goal_from_fields().optimize_initial_posture)
+        self.tab.stpik_checkbox.setChecked(False)
+        self.tab.posture_checkbox.click()
+        goal = self.tab._goal_from_fields()
+        self.assertTrue(goal.optimize_initial_posture)
+        self.assertTrue(goal.use_stpik)
+        self.assertFalse(self.tab.stpik_checkbox.isEnabled())
+
+        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("task"))
+        self.assertFalse(self.tab.posture_checkbox.isEnabled())
+        self.assertFalse(self.tab._goal_from_fields().optimize_initial_posture)
+        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData(""))
+        self.assertFalse(self.tab.posture_checkbox.isEnabled())
+        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("facing"))
+        self.assertTrue(self.tab.posture_checkbox.isEnabled())
+        self.assertTrue(self.tab.stpik_checkbox.isEnabled())
+
+    def test_initial_posture_and_whole_trajectory_are_exclusive(self):
+        self.tab.optimize_checkbox.click()
+        self.tab.posture_checkbox.click()
+        goal = self.tab._goal_from_fields()
+        self.assertTrue(goal.optimize_initial_posture)
+        self.assertFalse(goal.optimize_trajectory_nominal)
+        self.tab.optimize_checkbox.click()
+        goal = self.tab._goal_from_fields()
+        self.assertFalse(goal.optimize_initial_posture)
+        self.assertTrue(goal.optimize_trajectory_nominal)
+        self.assertTrue(goal.use_stpik)
+        self.assertFalse(self.tab.stpik_checkbox.isEnabled())
+
     def test_default_pointing_axes(self):
         goal = self.tab._goal_from_fields()
         self.assertEqual((goal.left_pointing_axis.z, goal.right_pointing_axis.z), (1.0, -1.0))

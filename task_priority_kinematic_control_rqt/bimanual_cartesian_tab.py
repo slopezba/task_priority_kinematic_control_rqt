@@ -223,6 +223,10 @@ class BimanualCartesianTab(QWidget):
         self.backend_combo.setCurrentIndex(self.backend_combo.findData("facing"))
         self.execute_checkbox = QCheckBox("Execute after planning")
         self.execute_checkbox.setChecked(False)
+        self.posture_checkbox = QCheckBox("Optimize initial posture")
+        self.posture_checkbox.setToolTip(
+            "Propose an arms-only starting posture for the facing trajectory. "
+            "Requires the Facing backend and STPIK.")
         self.optimize_checkbox = QCheckBox("Optimize whole trajectory (robot_nominal)")
         self.optimize_checkbox.setToolTip(
             "Plan the whole facing trajectory with the controller's Task Priority hierarchy "
@@ -234,7 +238,10 @@ class BimanualCartesianTab(QWidget):
             "Facing execution: simulate the facing hierarchy with STPIK before streaming. "
             "Unchecked skips offline validation; execution still monitors tracking.")
         self.backend_combo.currentIndexChanged.connect(lambda _index: self._update_controls())
-        self.optimize_checkbox.toggled.connect(self._optimize_changed)
+        self.posture_checkbox.toggled.connect(
+            lambda checked: self._optimize_changed(checked, self.optimize_checkbox))
+        self.optimize_checkbox.toggled.connect(
+            lambda checked: self._optimize_changed(checked, self.posture_checkbox))
 
         form.addRow("Action", self.action_edit)
         form.addRow("Execute Pending Service", self.execute_service_edit)
@@ -256,6 +263,7 @@ class BimanualCartesianTab(QWidget):
         form.addRow("Velocity Scaling [0..1]", self.velocity_scaling_spin)
         form.addRow("Acceleration Scaling [0..1]", self.acceleration_scaling_spin)
         form.addRow("Execution Backend", self.backend_combo)
+        form.addRow(self.posture_checkbox)
         form.addRow(self.optimize_checkbox)
         form.addRow(self.stpik_checkbox)
         form.addRow(self.execute_checkbox)
@@ -343,8 +351,9 @@ class BimanualCartesianTab(QWidget):
             row.addWidget(spin)
         return spins, row
 
-    def _optimize_changed(self, checked):
+    def _optimize_changed(self, checked, other):
         if checked:
+            other.setChecked(False)
             self.stpik_checkbox.setChecked(True)
         self._update_controls()
 
@@ -356,8 +365,13 @@ class BimanualCartesianTab(QWidget):
             widget.setEnabled(editable)
         self.send_button.setEnabled(editable)
         if hasattr(self, "stpik_checkbox"):
-            self.stpik_checkbox.setEnabled(editable and self.backend_combo.currentData() in ("", "facing")
-                                           and not self.optimize_checkbox.isChecked())
+            backend = self.backend_combo.currentData()
+            if backend != "facing":
+                self.posture_checkbox.setChecked(False)
+            self.posture_checkbox.setEnabled(editable and backend == "facing")
+            self.stpik_checkbox.setEnabled(editable and backend in ("", "facing")
+                                           and not self.optimize_checkbox.isChecked()
+                                           and not self.posture_checkbox.isChecked())
         self.execute_button.setEnabled(
             self._waiting and self._goal_handle is not None and
             self._execute_future is None and not self._cancel_requested and not self._closed)
@@ -431,7 +445,11 @@ class BimanualCartesianTab(QWidget):
         goal.execution_backend = self.backend_combo.currentData() or ""
         goal.use_stpik = self.stpik_checkbox.isChecked()
         goal.execute = self.execute_checkbox.isChecked()
+        goal.optimize_initial_posture = (goal.execution_backend == "facing"
+                                         and self.posture_checkbox.isChecked())
         goal.optimize_trajectory_nominal = self.optimize_checkbox.isChecked()
+        if goal.optimize_initial_posture:
+            goal.use_stpik = True
         if goal.optimize_trajectory_nominal and goal.execution_backend not in ("", "facing"):
             raise ValueError("Optimize whole trajectory requires the Facing backend")
         return goal
