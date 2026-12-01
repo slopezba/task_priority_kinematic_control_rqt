@@ -64,7 +64,7 @@ def pointing_names(target):
 
 def common_tool_poses(buffer, frame, tools, tips=None):
     """Current pose of each tool frame at a common instant. With `tips` (tool frame -> TipOffset), a tool
-    whose pose task controls an offset point gives the pose of that point instead."""
+    whose task controls an offset point gives the pose of that point instead."""
     latest = [buffer.lookup_transform(frame, tool, Time()) for tool in tools]
     stamps = [tf.header.stamp for tf in latest if tf.header.stamp.sec or tf.header.stamp.nanosec]
     stamp = min(stamps, key=lambda s: (s.sec, s.nanosec)) if stamps else None
@@ -325,15 +325,16 @@ class PlanningMarkerNode(Node):
                  f'{robot}/{arm}/standard_jaws_tool'.lstrip('/')).value for arm in arms]
         if not arms:
             raise ValueError('Configure at least one arm')
-        # Controlled point of each arm's pose task (use_offset). Without these topics the markers only
-        # know the tool frame, as before.
-        self.tips = {}
-        max_age = self.declare_parameter('tip_offset_max_age', 1.0).value
-        for arm, tool in zip(arms, tools):
-            offset_topic = self.declare_parameter(f'arms.{arm}.pose_offset_topic', '').value
-            use_topic = self.declare_parameter(f'arms.{arm}.pose_use_offset_topic', '').value
-            if offset_topic and use_topic:
-                self.tips[tool] = TipOffset(self, tool, offset_topic, use_topic, max_age, self.tip_changed)
+        # Pose and facing tasks can control different points on the same tool.
+        self.tips = {'pose': {}, 'facing': {}}
+        max_ages = {'pose': self.declare_parameter('tip_offset_max_age', 1.0).value,
+                    'facing': self.declare_parameter('facing.offset_max_age', 0.5).value}
+        for task, tips in self.tips.items():
+            for arm, tool in zip(arms, tools):
+                offset_topic = self.declare_parameter(f'arms.{arm}.{task}_offset_topic', '').value
+                use_topic = self.declare_parameter(f'arms.{arm}.{task}_use_offset_topic', '').value
+                if offset_topic and use_topic:
+                    tips[tool] = TipOffset(self, tool, offset_topic, use_topic, max_ages[task], self.tip_changed)
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
         self.marker_state_type = PlanningTargetState
         self.edit_type = UpdatePlanningTarget
@@ -352,7 +353,7 @@ class PlanningMarkerNode(Node):
             publisher = self.create_publisher(PlanningTargetState, endpoint + '/state', qos)
             session = MarkerSession(self, self.buffer, target,
                 changed=lambda state, pub=publisher: pub.publish(state.message(PlanningTargetState)),
-                tips=self.tips)
+                tips=self.tips['facing' if bimanual else 'pose'])
             self.sessions.append(session)
             self.state_publishers.append(publisher)
             self.editor_services.append(self.create_service(UpdatePlanningTarget, endpoint + '/update',
@@ -361,10 +362,10 @@ class PlanningMarkerNode(Node):
         self.watchdog = self.create_timer(0.5, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def tip_changed(self, tip):
-        """The pose task of an arm switched between its tool and its offset point: show and read the
-        pose of the new point (a reserved target is left as it is)."""
+        """Read the controlled point when the task switches points or receives its first offset."""
         for session in self.sessions:
-            if tip.tool_frame in session.target.tool_frames and not session.target.locked:
+            if session.tips.get(tip.tool_frame) is tip and tip.tool_frame in session.target.tool_frames and \
+                    not session.target.locked:
                 try:
                     session.edit(deepcopy(session.target), read_tf=True)
                 except (ValueError, TransformException) as error:

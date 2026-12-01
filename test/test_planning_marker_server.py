@@ -17,6 +17,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 from action_msgs.msg import GoalStatus, GoalStatusArray
+from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import TransformStamped
 import rclpy
 from rclpy.context import Context
@@ -100,8 +101,8 @@ class SessionTest(unittest.TestCase):
     def test_read_tf_aligns_gripper_meshes_without_changing_tool_targets(self):
         # Derive the expected geometry from the robot description, including
         # tool_joint's rotation/translation relative to the mesh origin.
-        urdf = ET.parse(Path(__file__).resolve().parents[2] /
-                        'alpha/alpha_description/xacro/end_effectors/standard_jaws.urdf.xacro')
+        urdf = ET.parse(Path(get_package_share_directory('alpha_description')) /
+                        'xacro/end_effectors/standard_jaws.urdf.xacro')
         def joint_pose(name):
             origin = urdf.find(f'.//joint[@name="${{prefix}}{name}"]/origin')
             position = [float(v) for v in origin.attrib['xyz'].split()]
@@ -463,6 +464,39 @@ class TipOffsetTest(unittest.TestCase):
         self.assertAlmostEqual(session.target.tool_poses[0].position.z, 0.0)
         self.assertEqual(self.visual(session).name, 'gripper')
 
+    def test_bimanual_markers_use_the_facing_offsets_independently_of_pose(self):
+        cartesian = self.session()
+        left = TipOffset(self.node, 'left_tip', '/f/left_offset', '/f/left_use_offset')
+        right = TipOffset(self.node, 'right_tip', '/f/right_offset', '/f/right_use_offset')
+        bimanual = MarkerSession(self.node, self.buffer, initial_target(True),
+                                 tips={'left_tip': left, 'right_tip': right})
+        self.sessions.append(bimanual)
+        host = SimpleNamespace(sessions=self.sessions)
+        for tip in (left, right):
+            tip.on_change = lambda value: PlanningMarkerNode.tip_changed(host, value)
+        right_tf = deepcopy(self.buffer.lookup_transform.return_value)
+        right_tf.transform.translation.x = 1.0
+        self.buffer.lookup_transform.side_effect = lambda frame, tool, stamp: (
+            right_tf if tool == 'right_tip' else self.buffer.lookup_transform.return_value)
+        self.assertTrue(self.read(cartesian).success)
+        self.assertTrue(self.read(bimanual).success)
+        revision = cartesian.target.revision
+
+        left._use_received(SimpleNamespace(data=True))
+        left._offset_received(offset_message('left_tip', z=0.1))
+        markers = bimanual.server.getInteractiveMarkersCallback(None, GetInteractiveMarkers.Response()).markers
+        self.assertEqual([marker.controls[0].name for marker in markers], ['frame', 'gripper'])
+        self.assertAlmostEqual(bimanual.target.tool_poses[0].position.z, 0.1)
+        self.assertEqual(cartesian.target.revision, revision)
+        self.assertEqual(self.visual(cartesian).name, 'gripper')
+
+        right._offset_received(offset_message('right_tip', z=0.2))
+        right._use_received(SimpleNamespace(data=True))
+        markers = bimanual.server.getInteractiveMarkersCallback(None, GetInteractiveMarkers.Response()).markers
+        self.assertEqual([marker.controls[0].name for marker in markers], ['frame', 'frame'])
+        self.assertAlmostEqual(bimanual.target.tool_poses[1].position.z, 0.2)
+        self.assertAlmostEqual(bimanual.target.distance, math.hypot(0.5, 0.1))
+
     def test_a_reserved_target_is_not_moved_when_use_offset_changes(self):
         session = self.session()
         self.tip._offset_received(offset_message('left_tip'))
@@ -488,7 +522,12 @@ class NodeConstructionTest(unittest.TestCase):
             stack.enter_context(patch.object(Node, '__init__', init))
             stack.enter_context(patch.object(Node, 'destroy_node', return_value=True))
             stack.enter_context(patch.object(Node, 'declare_parameter',
-                lambda self, name, default: SimpleNamespace(value=default)))
+                lambda self, name, default: SimpleNamespace(value={
+                    'arms.alpha_left.pose_offset_topic': '/p/offset',
+                    'arms.alpha_left.pose_use_offset_topic': '/p/use_offset',
+                    'arms.alpha_left.facing_offset_topic': '/f/left_offset',
+                    'arms.alpha_left.facing_use_offset_topic': '/f/left_use_offset',
+                }.get(name, default))))
             stack.enter_context(patch.object(Node, 'get_clock', return_value=SimpleNamespace(now=lambda: Time(seconds=42))))
             stack.enter_context(patch.object(module, 'Buffer'))
             stack.enter_context(patch.object(module, 'TransformListener'))
@@ -497,6 +536,9 @@ class NodeConstructionTest(unittest.TestCase):
                 stack.enter_context(patch.object(Node, name))
             node = PlanningMarkerNode()
             self.assertEqual(len(node.sessions), 2)
+            tool = 'cirtesub/alpha_left/standard_jaws_tool'
+            self.assertIs(node.sessions[0].tips[tool], node.tips['pose'][tool])
+            self.assertIs(node.sessions[1].tips[tool], node.tips['facing'][tool])
             self.assertEqual(len(node.state_publishers), 2)
             self.assertEqual(len(node.editor_services), 2)
             self.assertTrue(node.destroy_node())
@@ -541,7 +583,8 @@ class IndependentServiceIntegrationTest(unittest.TestCase):
     def test_real_get_markers_responds_under_load_without_rqt(self):
         namespace = '/marker_regression_' + uuid.uuid4().hex[:10]
         with tempfile.TemporaryDirectory(prefix='marker_ros_test_') as log_dir, patch.dict(os.environ, {
-                'ROS_DOMAIN_ID': str(150 + os.getpid() % 50), 'ROS_LOCALHOST_ONLY': '1',
+                'ROS_DOMAIN_ID': str(150 + os.getpid() % 50),
+                'ROS_LOCALHOST_ONLY': os.environ.get('ROS_LOCALHOST_ONLY', '1'),
                 'ROS_LOG_DIR': log_dir}):
             child = subprocess.Popen(['/usr/bin/python3', '-c', SERVER_CODE, namespace],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
