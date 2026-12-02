@@ -118,8 +118,8 @@ class CartesianTabTest(unittest.TestCase):
         self.assertEqual(goal.distance, 0.42)
         self.assertEqual((goal.pointing_tolerance, goal.roll_tolerance, goal.distance_tolerance),
                          (0.0, 0.0, 0.0))
-        self.assertEqual(goal.cartesian_step, 0.005)
-        self.assertEqual(goal.planning_time, 10.0)
+        self.assertEqual(goal.cartesian_step, 0.01)
+        self.assertEqual(goal.planning_time, 30.0)
         self.assertEqual(goal.velocity_scaling, 0.1)
         self.assertEqual(goal.acceleration_scaling, 0.05)
         self.assertEqual(goal.facing_orientation_fraction, 0.4)
@@ -220,7 +220,7 @@ class CartesianTabTest(unittest.TestCase):
 
     def test_default_pointing_axes(self):
         goal = self.tab._goal_from_fields()
-        self.assertEqual((goal.left_pointing_axis.z, goal.right_pointing_axis.z), (1.0, -1.0))
+        self.assertEqual((goal.left_pointing_axis.z, goal.right_pointing_axis.z), (-1.0, 1.0))
 
     def test_orientation_fraction_can_be_edited_or_left_to_the_server(self):
         spin = self.tab.orientation_fraction_spin
@@ -238,8 +238,10 @@ class CartesianTabTest(unittest.TestCase):
         self.complete(handle)
         self.assertTrue(spin.isEnabled())
 
-    def test_orientation_phase_distance_keeps_the_current_one_by_default(self):
+    def test_orientation_phase_distance_default_and_current_entry(self):
         spin = self.tab.phase_distance_spin
+        self.assertAlmostEqual(self.tab._goal_from_fields().orientation_phase_distance, 0.25)
+        spin.setValue(spin.minimum())
         self.assertEqual(spin.text(), "Current distance")
         self.assertEqual(self.tab._goal_from_fields().orientation_phase_distance, -1.0)
         spin.setValue(0.2)
@@ -248,11 +250,11 @@ class CartesianTabTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.tab._goal_from_fields()
 
-    def test_tolerance_ramp_is_off_by_default_and_bounded(self):
+    def test_tolerance_ramp_default_and_bounds(self):
         spin = self.tab.tolerance_ramp_spin
-        self.assertEqual(self.tab._goal_from_fields().tolerance_ramp, 0.0)
-        spin.setValue(0.5)
         self.assertEqual(self.tab._goal_from_fields().tolerance_ramp, 0.5)
+        spin.setValue(0.0)
+        self.assertEqual(self.tab._goal_from_fields().tolerance_ramp, 0.0)
         spin.setValue(3.0)
         self.assertEqual(spin.value(), 1.0)
 

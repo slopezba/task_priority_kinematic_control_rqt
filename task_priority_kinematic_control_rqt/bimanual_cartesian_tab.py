@@ -163,21 +163,21 @@ class BimanualCartesianTab(QWidget):
         self.left_axis_combo, self.right_axis_combo = QComboBox(), QComboBox()
         for combo, side in ((self.left_axis_combo, "left"), (self.right_axis_combo, "right")):
             combo.addItems(list(AXIS_NAMES))
-            combo.setCurrentText("+z" if side == "left" else "-z")
+            combo.setCurrentText("-z" if side == "left" else "+z")
             combo.setToolTip(f"Axis of the {side} tool, in its own frame, that points at the other tool")
         self.roll_edit = QLineEdit(f"{math.pi:.12g}")  # 180 degrees
         self.roll_edit.setPlaceholderText("keep measured roll")
         self.roll_edit.setToolTip("Relative roll around the left->right line [rad]; empty keeps the measured one")
-        self.distance_spin = self._spin(0.3, 100.0, 0.01)
+        self.distance_spin = self._spin(0.05, 100.0, 0.01)
         self.distance_spin.setToolTip("Distance between both tools [m]")
         self.read_pose_button = QPushButton("Read Current Facing (TF)")
         self.read_pose_button.clicked.connect(self._read_pose)
         self.pointing_tolerance_spin = self._spin(0.05, math.pi, 0.01)
         self.roll_tolerance_spin = self._spin(0.05, math.pi, 0.01)
         self.distance_tolerance_spin = self._spin(0.005, 100.0, 0.001)
-        self.step_spin = self._spin(0.005, 1.0, 0.001)
+        self.step_spin = self._spin(0.01, 1.0, 0.001)
         self.step_spin.setToolTip("Metres. Zero selects the planner's configured default")
-        self.planning_time_spin = self._spin(10.0, 3600.0, 1.0)
+        self.planning_time_spin = self._spin(30.0, 3600.0, 1.0)
         self.planning_time_spin.setDecimals(2)
         self.planning_time_spin.setToolTip("Seconds. Zero selects the configured default")
         self.velocity_scaling_spin = self._spin(0.0, 1.0, 0.01)
@@ -204,11 +204,11 @@ class BimanualCartesianTab(QWidget):
         self.phase_distance_spin.setRange(-0.01, 100.0)
         self.phase_distance_spin.setSingleStep(0.01)
         self.phase_distance_spin.setSpecialValueText("Current distance")
-        self.phase_distance_spin.setValue(self.phase_distance_spin.minimum())
+        self.phase_distance_spin.setValue(0.25)
         self.phase_distance_spin.setToolTip(
             "Distance between both tools [m] to reach at the end of the orientation phase; "
             "then the trajectory goes to Distance. Ignored when Orientation Phase is 0")
-        self.tolerance_ramp_spin = self._spin(0.0, 1.0, 0.05)
+        self.tolerance_ramp_spin = self._spin(0.5, 1.0, 0.05)
         self.tolerance_ramp_spin.setDecimals(3)
         self.tolerance_ramp_spin.setToolTip(
             "Relaxes pointing and roll tolerances while the tools are close: 0 keeps them equal "
