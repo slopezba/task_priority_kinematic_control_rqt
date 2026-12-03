@@ -254,18 +254,20 @@ line from the left tool to the right one (empty keeps the measured roll) and the
 from both tool poses at a common timestamp. The left and right arms are fixed by
 the planner YAML; tool frames must match the configured tips.
 
-Pointing, roll and distance tolerances apply along the whole path; zero is a
-strict constraint. Zero planning time or Cartesian step selects the server default.
-**Optimize whole trajectory (robot_nominal)** plans the whole facing trajectory in
-the controller with the Task Priority hierarchy, as the single-arm nominal mode does.
-It requires the Facing backend and the facing task selection already at planning time.
-The **Facing** backend streams the facing reference to `EndEffectors_Facing` and
-the arm joints to `robot_nominal` with the base masked; see the planner guide for
-the required task selection.
+Pointing, roll and distance tolerances apply to joint planning. Zero planning
+time or Cartesian step selects the server default. The **Facing** backend builds
+a geometric path with timed orientation and distance phases. With **Use STPIK**
+checked, the planner simulates the controller hierarchy before streaming to
+`Facing_pointing`, `Facing_roll` and `Facing_distance`. The
+`Facing_max_distance` guard remains active with its configured limit.
+**Optimize initial posture** also streams a joint nominal to `robot_nominal`
+with the base masked. **Optimize whole trajectory (robot_nominal)** requires
+the legacy combined facing plugin.
 
-**Velocity Scaling** and **Acceleration Scaling** select the joint limit factors
+**Velocity Scaling** and **Acceleration Scaling** select the geometric or joint limit factors
 for each goal: `0.1` is 10 %, `0.05` is 5 %. Zero displays **Server default** and
-uses the corresponding YAML value. Both controls default to zero. These factors
+uses the corresponding YAML value. Velocity defaults to `0.1` and acceleration
+to `0.05` in the panel. These factors
 change the timing shown in RViz and sent to either backend; **Planning Time**
 is only the computation budget. Inputs are locked while a goal is active:
 cancel the active goal, choose new factors and send another goal to change speed.
@@ -277,7 +279,7 @@ Restart the server after editing its YAML and configure it again, or use cleanup
 update the ROS parameter and configure. This discards any pending plan.
 Rebuild the action and RQT packages and restart clients to use this interface.
 
-**Send Goal** plans and publishes the robot trajectory in RViz. Execution is
+**Send Goal** publishes desired tip paths for geometric facing or the planned robot trajectory in RViz. Execution is
 unchecked by default: the goal remains in `waiting_for_execute`. Review the plan
 and click **Execute Pending**, or explicitly check **Execute after planning**
 before sending. The panel never activates tasks or switches controllers. If the

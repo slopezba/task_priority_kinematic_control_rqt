@@ -134,7 +134,7 @@ class BimanualCartesianTab(QWidget):
         for spin in (self.velocity_scaling_spin, self.acceleration_scaling_spin):
             spin.setDecimals(3)
             spin.setSpecialValueText("Server default")
-            spin.setToolTip("Joint limit factor: 0.1 = 10%, 0.05 = 5%. Zero uses the server default")
+            spin.setToolTip("Geometric or joint limit factor (0.1 = 10%). Zero uses the server default.")
         self.velocity_scaling_spin.setValue(0.1)
         self.acceleration_scaling_spin.setValue(0.05)
         # The minimum is the "server default" entry; every value from 0 on is sent as is.
@@ -167,8 +167,9 @@ class BimanualCartesianTab(QWidget):
                              ("Task", "task"), ("Facing", "facing")):
             self.backend_combo.addItem(label, value)
         self.backend_combo.setToolTip(
-            "Facing streams the facing reference to EndEffectors_Facing and the arm joints "
-            "to robot_nominal (base masked); Server default uses the planner's execution_backend parameter")
+            "Facing streams a geometric reference to the pointing, roll and distance tasks. "
+            "Initial posture optimization also streams arm joints to robot_nominal. "
+            "Server default uses the planner's execution_backend parameter.")
         self.backend_combo.setCurrentIndex(self.backend_combo.findData("facing"))
         self.execute_checkbox = QCheckBox("Execute after planning")
         self.execute_checkbox.setChecked(False)
@@ -178,9 +179,8 @@ class BimanualCartesianTab(QWidget):
             "Requires the Facing backend and STPIK.")
         self.optimize_checkbox = QCheckBox("Optimize whole trajectory (robot_nominal)")
         self.optimize_checkbox.setToolTip(
-            "Plan the whole facing trajectory with the controller's Task Priority hierarchy "
-            "(the same global planner as the single-arm mode). Requires the Facing backend "
-            "and STPIK; tracking tolerances come from the planner's execution.facing_* parameters.")
+            "Whole-trajectory optimization requires the legacy combined facing plugin, "
+            "the Facing backend and STPIK. It is unavailable with the split facing tasks.")
         self.stpik_checkbox = QCheckBox("Use STPIK")
         self.stpik_checkbox.setChecked(True)
         self.stpik_checkbox.setToolTip(
