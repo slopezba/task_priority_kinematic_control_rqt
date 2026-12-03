@@ -23,6 +23,30 @@ selection, Ctrl+C and the context menu. **Copy diagnostics** copies all displaye
 diagnostics, including progress and any proposed posture. The progress bar also
 offers **Copy progress** in its context menu.
 
+## Robot selection
+
+RQT defaults to the dual-Alpha CIRTESUB profile. Set the environment variables
+before starting RQT, or before running a manipulation launch with `use_rqt:=true`.
+Use the same profile for robot bringup, manipulation actions and planning markers.
+
+| Robot | `TASK_PRIORITY_RQT_ROBOT_NAMESPACE` | `TASK_PRIORITY_RQT_DESCRIPTION_PROFILE` |
+| --- | --- | --- |
+| CIRTESUB dual Alpha | `cirtesub` (default) | empty |
+| Girona500 dual Bravo | `girona500` | empty |
+| Girona500 single Bravo | `girona500` | `single_bravo` |
+
+For example, to open the single-Bravo panel:
+
+```bash
+TASK_PRIORITY_RQT_ROBOT_NAMESPACE=girona500 \
+TASK_PRIORITY_RQT_DESCRIPTION_PROFILE=single_bravo \
+  ros2 run rqt_gui rqt_gui --standalone task_priority_kinematic_control_rqt/TaskPriorityPanel
+```
+
+With single Bravo, the panel offers the left arm role and omits the Bimanual
+Cartesian tab. The predefined pose menu and joint count follow the selected
+robot. Restart RQT to change profiles.
+
 ## Cartesian tab
 
 **Cartesian** calls `/cirtesub/manipulation/plan_cartesian_trajectory` with
@@ -162,8 +186,10 @@ Update Topic. Both supplied RViz configurations now use the correct property:
 Do not append `/update` in the RViz namespace field. That suffix is used only by
 the transport topic. In RQT, **Planning marker namespace** edits the marker namespace
 through the authority; **Planning target service** selects its editor endpoint.
-For another robot namespace, update the service endpoint in each tab. Confirmed
-configuration and poses then arrive from that node. **Mostrar objetivos en RViz**
+For Girona500, use the `/girona500/manipulation` endpoints. RQT selects them from
+its robot profile. The standalone marker launch accepts `robot_namespace:=girona500`
+and, for single Bravo, `description_profile:=single_bravo`. Bravo targets use an
+axis marker at the tool frame. **Mostrar objetivos en RViz**
 controls visibility. Disabling it also enables the existing manual goal path,
 which can be used without the marker node.
 

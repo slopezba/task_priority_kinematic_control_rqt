@@ -3,7 +3,6 @@ import math
 import os
 import time
 
-from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
 from python_qt_binding.QtCore import QMimeData, QPoint, Qt, QTimer, Signal
 from python_qt_binding.QtGui import QDrag
@@ -43,6 +42,7 @@ from sura_manipulation_actions.action import PlanJointTrajectory
 
 from .bimanual_cartesian_tab import BimanualCartesianTab
 from .cartesian_tab import CartesianTab
+from .robot_profile import DEFAULT_ROBOT_NAMESPACE, RobotProfile
 
 from task_priority_kinematic_control.msg import (
     ControllerOutput,
@@ -58,10 +58,6 @@ from task_priority_kinematic_control.srv import (
     SetTaskJointActivation,
 )
 
-TASK_TOPIC_PREFIX = "/cirtesub/alpha/controller/task_priority/tasks"
-CONTROLLER_OUTPUT_TOPIC = "/cirtesub/alpha/controller/task_priority/output"
-DEFAULT_CONTROLLER_NODE = "/cirtesub/alpha/controller/task_priority_controller"
-DEFAULT_PLAN_JOINT_TRAJECTORY_ACTION = "/cirtesub/manipulation/plan_joint_trajectory"
 DEFAULT_EXECUTE_PENDING_TRAJECTORY_SERVICE = (
     "/plan_joint_trajectory_lifecycle_action_server/execute_pending_trajectory"
 )
@@ -84,10 +80,6 @@ FACING_AXES = {
     "-z": (0.0, 0.0, -1.0),
 }
 FACING_GAIN_LABELS = ["left_aim_1", "left_aim_2", "right_aim_1", "right_aim_2", "roll", "distance"]
-DEFAULT_PREDEFINED_POSES = {
-    "alpha_left": ["unfold", "grab_zip", "look_down", "extend", "fold", "home"],
-    "alpha_right": ["unfold", "grab_zip", "look_down", "extend", "fold", "home"],
-}
 
 
 class TaskTableWidget(QTableWidget):
@@ -169,6 +161,13 @@ class TaskPriorityPanel(Plugin):
         super().__init__(context)
         self.setObjectName("TaskPriorityPanel")
 
+        self._profile = RobotProfile(
+            os.environ.get("TASK_PRIORITY_RQT_ROBOT_NAMESPACE", DEFAULT_ROBOT_NAMESPACE),
+            os.environ.get("TASK_PRIORITY_RQT_DESCRIPTION_PROFILE", ""),
+        )
+        if not self._profile.arms:
+            raise ValueError("The task-priority panel requires a profile with at least one arm")
+        self._plan_joint_action = self._profile.manipulation("plan_joint_trajectory")
         self._owns_rclpy_context = False
         if not rclpy.get_default_context().ok():
             rclpy.init(args=None)
@@ -188,7 +187,6 @@ class TaskPriorityPanel(Plugin):
         self._gain_original_values = {}
         self._dof_weight_entries = []
         self._joint_target_controls = []
-        self._predefined_poses_by_arm = dict(DEFAULT_PREDEFINED_POSES)
         self._plan_joint_goal_handle = None
 
         self._widget = QWidget()
@@ -240,10 +238,12 @@ class TaskPriorityPanel(Plugin):
         self._add_scrollable_tab(self._build_goal_tab(), "Pose Goal")
         self._add_scrollable_tab(self._build_errors_tab(), "Errors")
         self._add_scrollable_tab(self._build_predefined_poses_tab(), "Predefined Poses")
-        self._cartesian_tab = CartesianTab(self._node)
+        self._cartesian_tab = CartesianTab(self._node, self._profile)
         self._add_scrollable_tab(self._cartesian_tab, "Cartesian")
-        self._bimanual_cartesian_tab = BimanualCartesianTab(self._node)
-        self._add_scrollable_tab(self._bimanual_cartesian_tab, "Bimanual Cartesian")
+        self._bimanual_cartesian_tab = None
+        if len(self._profile.arms) == 2:
+            self._bimanual_cartesian_tab = BimanualCartesianTab(self._node, self._profile)
+            self._add_scrollable_tab(self._bimanual_cartesian_tab, "Bimanual Cartesian")
         self._vertical_splitter.addWidget(self._tabs)
         self._vertical_splitter.setStretchFactor(0, 1)
         self._vertical_splitter.setStretchFactor(1, 2)
@@ -252,25 +252,26 @@ class TaskPriorityPanel(Plugin):
 
         context.add_widget(self._widget)
 
-        self._list_client = self._node.create_client(ListTasks, "/list_tasks")
-        self._enable_client = self._node.create_client(SetTaskEnabled, "/set_task_enabled")
-        self._set_solver_config_client = self._node.create_client(SetSolverConfig, "/set_solver_config")
+        service = self._profile.task_service
+        self._list_client = self._node.create_client(ListTasks, service("list_tasks"))
+        self._enable_client = self._node.create_client(SetTaskEnabled, service("set_task_enabled"))
+        self._set_solver_config_client = self._node.create_client(SetSolverConfig, service("set_solver_config"))
         self._set_task_joint_activation_client = self._node.create_client(
-            SetTaskJointActivation, "/set_task_joint_activation"
+            SetTaskJointActivation, service("set_task_joint_activation")
         )
-        self._reorder_client = self._node.create_client(ReorderTasks, "/reorder_tasks")
-        self._stop_client = self._node.create_client(Trigger, "/stop_task_priority")
+        self._reorder_client = self._node.create_client(ReorderTasks, service("reorder_tasks"))
+        self._stop_client = self._node.create_client(Trigger, service("stop_task_priority"))
         self._plan_joint_action_client = ActionClient(
             self._node,
             PlanJointTrajectory,
-            DEFAULT_PLAN_JOINT_TRAJECTORY_ACTION,
+            self._plan_joint_action,
         )
-        self._plan_joint_action_name_cached = DEFAULT_PLAN_JOINT_TRAJECTORY_ACTION
+        self._plan_joint_action_name_cached = self._plan_joint_action
         self._state_sub = self._node.create_subscription(
             HierarchyState, "/hierarchy_state", self._on_hierarchy_state, 10
         )
         self._controller_output_sub = self._node.create_subscription(
-            ControllerOutput, CONTROLLER_OUTPUT_TOPIC, self._on_controller_output, 10
+            ControllerOutput, self._profile.output_topic, self._on_controller_output, 10
         )
         self._spin_timer = QTimer(self._widget)
         self._spin_timer.timeout.connect(self._spin_ros_once)
@@ -293,7 +294,7 @@ class TaskPriorityPanel(Plugin):
         tab = QWidget()
         layout = QFormLayout(tab)
 
-        self._controller_node_edit = QLineEdit(DEFAULT_CONTROLLER_NODE)
+        self._controller_node_edit = QLineEdit(self._profile.controller_node)
         self._solver_method_combo = QComboBox()
         for method in ("dls", "pinv", "svd"):
             self._solver_method_combo.addItem(method, method)
@@ -459,7 +460,7 @@ class TaskPriorityPanel(Plugin):
         return widget
 
     def _publish_facing_target(self, task_id):
-        topic_name = f"{TASK_TOPIC_PREFIX}/{task_id}/facing_target"
+        topic_name = f"{self._profile.task_topic_prefix}/{task_id}/facing_target"
         if task_id not in self._facing_target_pubs:
             self._facing_target_pubs[task_id] = self._node.create_publisher(
                 FacingTarget, topic_name, 10
@@ -505,12 +506,11 @@ class TaskPriorityPanel(Plugin):
         tab = QWidget()
         layout = QFormLayout(tab)
 
-        self._predefined_poses_by_arm = self._load_predefined_pose_names()
-        self._plan_joint_action_edit = QLineEdit(DEFAULT_PLAN_JOINT_TRAJECTORY_ACTION)
+        self._predefined_poses_by_arm = self._profile.predefined_pose_names()
+        self._plan_joint_action_edit = QLineEdit(self._plan_joint_action)
         self._plan_joint_arm_combo = QComboBox()
-        self._plan_joint_arm_combo.addItem("left", "left")
-        self._plan_joint_arm_combo.addItem("right", "right")
-        self._plan_joint_arm_combo.currentIndexChanged.connect(self._update_predefined_pose_combo)
+        for side in self._profile.arms:
+            self._plan_joint_arm_combo.addItem(side, side)
 
         self._predefined_pose_combo = QComboBox()
         self._predefined_pose_combo.setEditable(True)
@@ -518,11 +518,8 @@ class TaskPriorityPanel(Plugin):
         self._plan_joint_execute_checkbox.setChecked(True)
         self._execute_pending_service_edit = QLineEdit(DEFAULT_EXECUTE_PENDING_TRAJECTORY_SERVICE)
 
-        self._plan_joint_positions_edit = QLineEdit("0.0,0.0,0.0,0.0")
-        self._plan_joint_positions_edit.setToolTip(
-            "4 joint positions in radians: axis_b, axis_c, axis_d, axis_e. "
-            "Ignored by the planner when a predefined pose is selected."
-        )
+        self._plan_joint_positions_edit = QLineEdit()
+        self._plan_joint_arm_combo.currentIndexChanged.connect(self._update_predefined_pose_combo)
         self._plan_joint_planning_time_spin = QDoubleSpinBox()
         self._plan_joint_planning_time_spin.setRange(0.0, 120.0)
         self._plan_joint_planning_time_spin.setDecimals(2)
@@ -567,7 +564,7 @@ class TaskPriorityPanel(Plugin):
 
     def shutdown_plugin(self):
         self._spin_timer.stop()
-        tabs = (self._cartesian_tab, self._bimanual_cartesian_tab)
+        tabs = [tab for tab in (self._cartesian_tab, self._bimanual_cartesian_tab) if tab is not None]
         for tab in tabs:
             tab.request_shutdown()
         deadline = time.monotonic() + 1.0
@@ -610,7 +607,7 @@ class TaskPriorityPanel(Plugin):
 
     def _controller_node_name(self):
         node_name = self._controller_node_edit.text().strip()
-        return node_name.rstrip("/") if node_name else DEFAULT_CONTROLLER_NODE
+        return node_name.rstrip("/") if node_name else self._profile.controller_node
 
     def _format_float(self, value, decimals=3):
         return f"{value:.{decimals}f}"
@@ -625,38 +622,9 @@ class TaskPriorityPanel(Plugin):
             return "[]"
         return "[" + " ".join(self._format_float(value) for value in values) + "]"
 
-    def _load_predefined_pose_names(self):
-        pose_names = {arm: list(names) for arm, names in DEFAULT_PREDEFINED_POSES.items()}
-        try:
-            import yaml
-
-            share_dir = get_package_share_directory("sura_manipulation_actions")
-            poses_file = os.path.join(share_dir, "config", "predefined_poses.yaml")
-            with open(poses_file, "r", encoding="utf-8") as file:
-                root = yaml.safe_load(file) or {}
-        except Exception:
-            return pose_names
-
-        poses_root = root.get("predefined_poses", {})
-        if not isinstance(poses_root, dict):
-            return pose_names
-
-        loaded_names = {}
-        for arm_name, poses in poses_root.items():
-            if isinstance(poses, dict):
-                loaded_names[str(arm_name)] = [str(name) for name in poses.keys()]
-        return loaded_names or pose_names
-
-    def _canonical_arm_name(self, arm_name):
-        if arm_name in ("left", "alpha_left", "cirtesub/alpha_left"):
-            return "alpha_left"
-        if arm_name in ("right", "alpha_right", "cirtesub/alpha_right"):
-            return "alpha_right"
-        return arm_name
-
     def _plan_joint_action_name(self):
         action_name = self._plan_joint_action_edit.text().strip()
-        return action_name or DEFAULT_PLAN_JOINT_TRAJECTORY_ACTION
+        return action_name or self._plan_joint_action
 
     def _execute_pending_service_name(self):
         service_name = self._execute_pending_service_edit.text().strip()
@@ -681,8 +649,16 @@ class TaskPriorityPanel(Plugin):
 
         previous_pose = self._predefined_pose_combo.currentText().strip()
         arm_name = self._plan_joint_arm_combo.currentData()
-        canonical_arm = self._canonical_arm_name(arm_name)
+        canonical_arm = self._profile.canonical_arm(arm_name)
         poses = self._predefined_poses_by_arm.get(canonical_arm, [])
+        joints = self._profile.joint_names(canonical_arm)
+        positions = self._plan_joint_positions_edit
+        if not positions.text() or len(positions.text().split(",")) != len(joints):
+            positions.setText(",".join(["0.0"] * len(joints)))
+        positions.setToolTip(
+            f"{len(joints)} joint positions in radians ({', '.join(joints)}). "
+            "Ignored by the planner when a predefined pose is selected."
+        )
 
         self._predefined_pose_combo.blockSignals(True)
         self._predefined_pose_combo.clear()
@@ -1008,7 +984,7 @@ class TaskPriorityPanel(Plugin):
     def _ensure_task_state_subscription(self, task_id):
         if task_id in self._task_state_subs:
             return
-        topic_name = f"{TASK_TOPIC_PREFIX}/{task_id}/state"
+        topic_name = f"{self._profile.task_topic_prefix}/{task_id}/state"
         self._task_state_subs[task_id] = self._node.create_subscription(
             TaskState,
             topic_name,
@@ -1538,7 +1514,7 @@ class TaskPriorityPanel(Plugin):
                 self._show_error("XYZ must have 3 values and quaternion must have 4 values")
                 return
 
-            topic_name = f"{TASK_TOPIC_PREFIX}/{task_id}/target"
+            topic_name = f"{self._profile.task_topic_prefix}/{task_id}/target"
             if task_id not in self._pose_goal_pubs:
                 self._pose_goal_pubs[task_id] = self._node.create_publisher(
                     PoseStamped, topic_name, 10
@@ -1583,9 +1559,11 @@ class TaskPriorityPanel(Plugin):
             self._show_error("Joint Positions must contain comma-separated numbers")
             return
 
-        if len(joint_positions) != 4:
+        arm = self._profile.canonical_arm(self._plan_joint_arm_combo.currentData())
+        joints = self._profile.joint_names(arm)
+        if len(joint_positions) != len(joints):
             self._show_error(
-                "Joint Positions must contain exactly 4 values (axis_b, axis_c, axis_d, axis_e)"
+                f"Joint Positions must contain exactly {len(joints)} values ({', '.join(joints)})"
             )
             return
 
@@ -1678,7 +1656,7 @@ class TaskPriorityPanel(Plugin):
                 )
             return
 
-        topic_name = f"{TASK_TOPIC_PREFIX}/{task_id}/joint_target"
+        topic_name = f"{self._profile.task_topic_prefix}/{task_id}/joint_target"
         if task_id not in self._joint_target_pubs:
             self._joint_target_pubs[task_id] = self._node.create_publisher(
                 Float64MultiArray, topic_name, 10

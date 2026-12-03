@@ -25,7 +25,8 @@
   <depend>tf2_ros</depend>
   <depend>task_priority_kinematic_control</depend>
   <exec_depend>python3-yaml</exec_depend>
-  <exec_depend>alpha_description</exec_depend>
+  <exec_depend>sura_bringup</exec_depend>
+  <test_depend>girona500_description</test_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <test_depend>python3-pytest</test_depend>

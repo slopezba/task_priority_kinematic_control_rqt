@@ -7,6 +7,7 @@ from python_qt_binding.QtCore import QObject, Qt, QTimer, Signal
 from python_qt_binding.QtWidgets import QCheckBox, QLabel, QLineEdit
 from rclpy.validate_full_topic_name import validate_full_topic_name
 from .marker_transport import MarkerTransport
+from .robot_profile import RobotProfile
 
 from .marker_geometry import (  # Re-export pose helpers used by the Cartesian form.
     pose_components, pose_from_components, pose_from_transform, transform_pose,
@@ -26,18 +27,17 @@ class PlanningMarkerEditor(QObject):
     _state_received = Signal(object)
     _reply_received = Signal(object)
 
-    def __init__(self, tab, form, bimanual=False):
+    def __init__(self, tab, form, bimanual=False, profile=None):
         super().__init__(tab)
         self._connection_generation = 0
         self._state_received.connect(self._deliver_state, Qt.QueuedConnection)
         self._reply_received.connect(lambda callback: callback(), Qt.QueuedConnection)
         self.tab, self.bimanual = tab, bimanual
-        mode = 'bimanual' if bimanual else 'cartesian'
-        suffix = 'bimanual_cartesian_goal_markers' if bimanual else 'cartesian_goal_markers'
+        profile = profile or RobotProfile()
         self.show = QCheckBox('Mostrar objetivos en RViz')
         self.show.setChecked(True)
-        self.namespace = QLineEdit('/cirtesub/manipulation/' + suffix)
-        self.endpoint = QLineEdit(f'/cirtesub/manipulation/planning_targets/{mode}/update')
+        self.namespace = QLineEdit(profile.marker_namespace(bimanual))
+        self.endpoint = QLineEdit(profile.marker_endpoint(bimanual) + "/update")
         self.status = QLabel('Waiting for the independent planning marker server')
         self.status.setWordWrap(True)
         form.addRow(self.show)

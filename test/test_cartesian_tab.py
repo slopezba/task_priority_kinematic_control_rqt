@@ -62,7 +62,6 @@ class CartesianTabTest(unittest.TestCase):
             (common, "Buffer", MagicMock(return_value=self.buffer)),
             (common, "TransformListener", MagicMock()),
             (common, "ActionClient", MagicMock(return_value=self.client)),
-            (module, "arm_frames", MagicMock(return_value={"arm_a": "tool_a", "arm_b": "tool_b"})),
             (module.CartesianTab, "_action_type", self.action_type),
         ):
             patcher = patch.object(target, name, replacement)
@@ -72,7 +71,9 @@ class CartesianTabTest(unittest.TestCase):
                         side_effect=ImportError('isolated manual UI test'))
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.tab = module.CartesianTab(self.node)
+        profile = module.RobotProfile()
+        profile.arm_frames = lambda: {"arm_a": "tool_a", "arm_b": "tool_b"}
+        self.tab = module.CartesianTab(self.node, profile)
         self.tab._markers.show.setChecked(False)
 
     def create_service(self, service_type, name):
@@ -424,7 +425,7 @@ class CartesianTabTest(unittest.TestCase):
         self.tab.arm_combo.setCurrentText("arm_b")
         self.tab.base_dof_checks[0].setChecked(True)
         self.tab.send_button.click()
-        common.ActionClient.assert_called_once_with(self.node, self.action_type, module.DEFAULT_ACTION)
+        common.ActionClient.assert_called_once_with(self.node, self.action_type, "/cirtesub/manipulation/plan_cartesian_trajectory")
         goal = self.client.send_goal_async.call_args.args[0]
         self.assertEqual(goal.arm, "arm_b")
         self.assertEqual(goal.execution_backend, "task")
@@ -464,7 +465,7 @@ class CartesianTabTest(unittest.TestCase):
     def test_release_is_explicit_and_service_result_restores_controls(self):
         self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData(""))
         self.tab.release_button.click()
-        self.assertEqual(self.node.create_client.call_args.args[1], module.DEFAULT_RELEASE_SERVICE)
+        self.assertEqual(self.node.create_client.call_args.args[1], "/cirtesub/alpha/controller/task_priority/release_cartesian_trajectory")
         self.assertFalse(self.tab.release_button.isEnabled())
         self.assertFalse(self.tab.send_button.isEnabled())
         self.service_response.set_result(SimpleNamespace(success=True, message="restored"))

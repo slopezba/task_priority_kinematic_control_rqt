@@ -1,9 +1,7 @@
 """Manual client for the bimanual end-effectors facing planner, sharing the panel's ROS node."""
 
 import math
-import os
 
-from ament_index_python.packages import get_package_share_directory
 from action_msgs.msg import GoalStatus
 from python_qt_binding.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
@@ -21,7 +19,8 @@ from .marker_geometry import AXIS_NAMES, axis_vector, facing_measure
 from .planning_markers import PlanningMarkerEditor, pose_from_transform
 
 
-DEFAULT_ACTION = "/cirtesub/manipulation/plan_bimanual_cartesian_trajectory"
+from .robot_profile import RobotProfile
+
 DEFAULT_SERVER = "/plan_bimanual_cartesian_trajectory_lifecycle_action_server"
 
 
@@ -33,57 +32,6 @@ def numeric_vector(text, size, label):
     if len(values) != size or not all(math.isfinite(value) for value in values):
         raise ValueError(f"{label} must contain exactly {size} finite numbers")
     return values
-
-
-def arm_frames(config_filename="bimanual_cartesian_planner.yaml"):
-    """Use the installed example as defaults; all identifiers remain editable."""
-    fallback = {
-        "alpha_left": "cirtesub/alpha_left/standard_jaws_tool",
-        "alpha_right": "cirtesub/alpha_right/standard_jaws_tool",
-    }
-    try:
-        import yaml
-
-        path = os.path.join(get_package_share_directory("sura_manipulation_actions"),
-                            "config", config_filename)
-        with open(path, encoding="utf-8") as stream:
-            parameters = yaml.safe_load(stream)["/**"]["ros__parameters"]
-        namespace = parameters.get("robot_namespace", "cirtesub")
-        if not isinstance(namespace, str) or not isinstance(parameters["arm_names"], list):
-            return fallback
-        namespace = namespace.strip("/")
-        frames = {}
-        for name in parameters["arm_names"]:
-            frame = parameters.get(f"arms.{name}.tip_frame", "")
-            if not isinstance(name, str) or not name or not isinstance(frame, str) or not frame:
-                continue
-            if not namespace:
-                frame = frame.replace("${robot_namespace}/", "")
-            frames[name] = frame.replace("${robot_namespace}", namespace)
-        return frames or fallback
-    except Exception:
-        return fallback
-
-
-def configured_reference_frame(config_filename="bimanual_cartesian_planner.yaml", parameter="relative_reference_frame"):
-    try:
-        import yaml
-
-        path = os.path.join(get_package_share_directory("sura_manipulation_actions"),
-                            "config", config_filename)
-        with open(path, encoding="utf-8") as stream:
-            parameters = yaml.safe_load(stream)["/**"]["ros__parameters"]
-        namespace = parameters.get("robot_namespace", "cirtesub").strip("/")
-        frame = parameters.get(parameter, "${robot_namespace}/base_link")
-        if not namespace:
-            frame = frame.replace("${robot_namespace}/", "")
-        return frame.replace("${robot_namespace}", namespace)
-    except Exception:
-        return "cirtesub/base_link"
-
-
-def relative_reference_frame():
-    return configured_reference_frame()
 
 
 def roll_value(text):
@@ -121,9 +69,10 @@ class BimanualCartesianTab(QWidget):
         self._tf_buffer = Buffer(node=node)
         self._tf_listener = TransformListener(self._tf_buffer, node, spin_thread=False)
 
-    def __init__(self, node):
+    def __init__(self, node, profile=None):
         super().__init__()
         self._initialize_client(node)
+        profile = profile or RobotProfile()
         layout = QVBoxLayout(self)
         self.form_scroll = QScrollArea()
         self.form_scroll.setWidgetResizable(True)
@@ -145,18 +94,18 @@ class BimanualCartesianTab(QWidget):
         server_note.setWordWrap(True)
         form.addRow(server_note)
 
-        self.action_edit = QLineEdit(DEFAULT_ACTION)
+        self.action_edit = QLineEdit(profile.manipulation("plan_bimanual_cartesian_trajectory"))
         self.execute_service_edit = QLineEdit(DEFAULT_SERVER + "/execute_pending_trajectory")
         for edit in (self.action_edit, self.execute_service_edit):
             edit.setCursorPosition(0)
             edit.setToolTip(edit.text())
             edit.textChanged.connect(edit.setToolTip)
-        frames = arm_frames()
-        names = list(frames)[:2] if len(frames) > 1 else ["alpha_left", "alpha_right"]
+        frames = profile.arm_frames()
+        names = list(frames)[:2]
         self.arm_names = names
         self.left_tip_edit = QLineEdit(frames.get(names[0], ""))
         self.right_tip_edit = QLineEdit(frames.get(names[1], ""))
-        self.reference_frame_edit = QLineEdit(relative_reference_frame())
+        self.reference_frame_edit = QLineEdit(profile.base_frame)
         self.reference_frame_edit.setToolTip("Frame used to read both tools and draw the RViz target")
         self.left_tip_edit.setToolTip("TF tool link; must match the left tip configured in the planner")
         self.right_tip_edit.setToolTip("TF tool link; must match the right tip configured in the planner")
@@ -301,7 +250,7 @@ class BimanualCartesianTab(QWidget):
             self.backend_combo, self.execute_checkbox, self.optimize_checkbox,
             self.orientation_fraction_spin, self.phase_distance_spin, self.tolerance_ramp_spin,
         ]
-        self._markers = PlanningMarkerEditor(self, form, bimanual=True)
+        self._markers = PlanningMarkerEditor(self, form, bimanual=True, profile=profile)
         self._update_controls()
 
     @staticmethod

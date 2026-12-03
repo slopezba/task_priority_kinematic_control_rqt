@@ -12,13 +12,13 @@ from std_srvs.srv import Trigger
 from sura_manipulation_actions.action import PlanCartesianTrajectory
 
 from .bimanual_cartesian_tab import (
-    BimanualCartesianTab, arm_frames, numeric_vector, TransformException,
+    BimanualCartesianTab, numeric_vector, TransformException,
 )
 from .planning_markers import PlanningMarkerEditor, pose_components, pose_from_components, transform_pose
 
-DEFAULT_ACTION = "/cirtesub/manipulation/plan_cartesian_trajectory"
+from .robot_profile import RobotProfile
+
 DEFAULT_SERVER = "/plan_cartesian_trajectory_lifecycle_action_server"
-DEFAULT_RELEASE_SERVICE = "/cirtesub/alpha/controller/task_priority/release_cartesian_trajectory"
 BASE_AXES = ("X", "Y", "Z", "Roll", "Pitch", "Yaw")
 
 
@@ -30,9 +30,10 @@ def transformed_pose(position, quaternion, transform):
 class CartesianTab(BimanualCartesianTab):
     _action_type = PlanCartesianTrajectory
 
-    def __init__(self, node):
+    def __init__(self, node, profile=None):
         QWidget.__init__(self)
         self._initialize_client(node)
+        profile = profile or RobotProfile()
         self._joint_names, self._joint_widgets, self._joint_choices = [], [], {}
         self._catalog_arm, self._catalog_client, self._catalog_future = None, None, None
         self._catalog_generation = 0
@@ -51,15 +52,15 @@ class CartesianTab(BimanualCartesianTab):
                       "Backend activation is manual.")
         note.setWordWrap(True)
         form.addRow(note)
-        self.action_edit = QLineEdit(DEFAULT_ACTION)
+        self.action_edit = QLineEdit(profile.manipulation("plan_cartesian_trajectory"))
         self.execute_service_edit = QLineEdit(DEFAULT_SERVER + "/execute_pending_trajectory")
-        self.release_service_edit = QLineEdit(DEFAULT_RELEASE_SERVICE)
+        self.release_service_edit = QLineEdit(profile.release_service)
         for edit in (self.action_edit, self.execute_service_edit, self.release_service_edit):
             edit.setCursorPosition(0)
             edit.setToolTip(edit.text())
             edit.textChanged.connect(edit.setToolTip)
         self.execute_service_edit.editingFinished.connect(self._refresh_joint_catalog)
-        self._arm_frames = arm_frames("single_arm_cartesian_planner.yaml")
+        self._arm_frames = profile.arm_frames()
         self.arm_combo = QComboBox()
         self.arm_combo.setEditable(True)
         self.arm_combo.addItems(list(self._arm_frames))
@@ -228,7 +229,7 @@ class CartesianTab(BimanualCartesianTab):
                         *self.base_velocity_spins, *self.base_acceleration_spins,
                         *self.base_path_spins, *self.base_goal_spins,
                         *self.tip_path_spins, *self.tip_goal_spins]
-        self._markers = PlanningMarkerEditor(self, form)
+        self._markers = PlanningMarkerEditor(self, form, profile=profile)
         self._update_controls()
         self._refresh_joint_catalog()
 

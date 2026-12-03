@@ -170,15 +170,14 @@ def frame_visual(length=0.12):
     return visual
 
 
-def gripper_marker(name, label, frame, pose, color, editable, tip=False):
-    """Interactive target marker. With tip=True the pose is the controlled point (offset) of the task:
-    a frame is drawn instead of the gripper meshes."""
+def gripper_marker(name, label, frame, pose, color, editable, tip=False, family="alpha"):
+    """Draw the Alpha gripper at its tool frame, or axes for Bravo and offset tips."""
     marker = InteractiveMarker()
     marker.name, marker.header.frame_id = name, frame
     marker.description = label + (" — target" if editable else " — locked target") + (" (tip)" if tip else "")
     # Match end_effector_marker_scale in task_priority_target_markers.yaml.
     marker.pose, marker.scale = deepcopy(pose), 0.10
-    if tip:
+    if tip or family == "bravo":
         marker.controls.append(frame_visual())
         return _with_axis_controls(marker, editable)
     visual = InteractiveMarkerControl()

@@ -21,6 +21,7 @@ from .marker_geometry import (
     axis_name, facing_measure, facing_poses, gripper_marker, normalized_pose,
     pose_components, pose_from_components, pose_from_transform, transform_pose,
 )
+from .robot_profile import DEFAULT_ROBOT_NAMESPACE, RobotProfile
 from .tip_offset import TipOffset
 
 
@@ -77,9 +78,10 @@ def common_tool_poses(buffer, frame, tools, tips=None):
 
 class MarkerSession:
     """Single-threaded target authority; also usable without the editor wire API."""
-    def __init__(self, node, buffer, target, changed=lambda state: None, tips=None):
+    def __init__(self, node, buffer, target, changed=lambda state: None, tips=None, family="alpha"):
         self.node, self.buffer, self.target, self.changed = node, buffer, target, changed
         self.tips = tips if tips is not None else {}
+        self.family = family
         self.server = InteractiveMarkerServer(node, target.marker_namespace)
         self.frozen = None
         self.epoch = 0
@@ -300,7 +302,8 @@ class MarkerSession:
                 color = ((0.2, 0.8, 1.0) if i == 0 else (1.0, 0.55, 0.15)) if target.bimanual else (0.65, 0.35, 1.0)
                 tip = target.tool_frames[i] in self.tips and self.tips[target.tool_frames[i]].use
                 self.server.insert(gripper_marker(f'target_{self.epoch}_{i}', label, frame, pose, color,
-                                                  not target.locked, tip=tip), feedback_callback=self.feedback)
+                                                  not target.locked, tip=tip, family=self.family),
+                                   feedback_callback=self.feedback)
         self.server.applyChanges()
 
     def close(self):
@@ -318,11 +321,12 @@ class PlanningMarkerNode(Node):
         self.sessions, self.state_publishers, self.editor_services = [], [], []
         self.buffer = Buffer(node=self)
         self.listener = TransformListener(self.buffer, self, spin_thread=False)
-        robot = self.declare_parameter('robot_namespace', 'cirtesub').value.strip('/')
-        prefix = '/' + robot if robot else ''
-        arms = self.declare_parameter('arm_names', ['alpha_left', 'alpha_right']).value
-        tools = [self.declare_parameter(f'arms.{arm}.tip_frame',
-                 f'{robot}/{arm}/standard_jaws_tool'.lstrip('/')).value for arm in arms]
+        robot = self.declare_parameter("robot_namespace", DEFAULT_ROBOT_NAMESPACE).value
+        description_profile = self.declare_parameter("description_profile", "").value
+        profile = RobotProfile(robot, description_profile)
+        arms = self.declare_parameter("arm_names", profile.arm_names).value
+        tools = [self.declare_parameter(f"arms.{arm}.tip_frame", profile.tool_frame(arm)).value
+                 for arm in arms]
         if not arms:
             raise ValueError('Configure at least one arm')
         # Pose and facing tasks can control different points on the same tool.
@@ -341,19 +345,20 @@ class PlanningMarkerNode(Node):
         for bimanual, mode in ((False, 'cartesian'), (True, 'bimanual')):
             if bimanual and len(arms) < 2:
                 continue
-            suffix = 'bimanual_cartesian_goal_markers' if bimanual else 'cartesian_goal_markers'
-            namespace = self.declare_parameter(f'{mode}.marker_namespace', f'{prefix}/manipulation/{suffix}').value
-            frame = self.declare_parameter(f'{mode}.reference_frame', f'{robot}/base_link'.lstrip('/') if bimanual else 'world_ned').value
+            namespace = self.declare_parameter(
+                f"{mode}.marker_namespace", profile.marker_namespace(bimanual)).value
+            frame = self.declare_parameter(
+                f"{mode}.reference_frame", profile.base_frame if bimanual else "world_ned").value
             count = 2 if bimanual else 1
             selected_arms = self.declare_parameter(f'{mode}.arm_names', list(arms[:count])).value
             selected_tools = self.declare_parameter(f'{mode}.tool_frames', list(tools[:count])).value
             target = Target(bimanual=bimanual, marker_namespace=namespace, frame_id=frame,
                             arm_names=list(selected_arms), tool_frames=list(selected_tools))
-            endpoint = f'{prefix}/manipulation/planning_targets/{mode}'
+            endpoint = profile.marker_endpoint(bimanual)
             publisher = self.create_publisher(PlanningTargetState, endpoint + '/state', qos)
             session = MarkerSession(self, self.buffer, target,
                 changed=lambda state, pub=publisher: pub.publish(state.message(PlanningTargetState)),
-                tips=self.tips['facing' if bimanual else 'pose'])
+                tips=self.tips['facing' if bimanual else 'pose'], family=profile.family)
             self.sessions.append(session)
             self.state_publishers.append(publisher)
             self.editor_services.append(self.create_service(UpdatePlanningTarget, endpoint + '/update',

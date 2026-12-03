@@ -342,8 +342,8 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(session.server.namespace, '/other/cartesian')
 
     def test_interfaces_match_python_state_without_running_codegen(self):
-        from pathlib import Path
-        schema = Path(__file__).resolve().parents[2] / 'sura_manipulation_actions/msg/PlanningTargetState.msg'
+        share = Path(get_package_share_directory("sura_manipulation_actions"))
+        schema = share / "msg" / "PlanningTargetState.msg"
         names = {line.split()[1] for line in schema.read_text().splitlines() if line and not line.startswith('#')}
         self.assertEqual(names, {f.name for f in fields(Target)})
 
@@ -521,13 +521,14 @@ class NodeConstructionTest(unittest.TestCase):
                 'sura_manipulation_actions.srv': SimpleNamespace(UpdatePlanningTarget=API)}))
             stack.enter_context(patch.object(Node, '__init__', init))
             stack.enter_context(patch.object(Node, 'destroy_node', return_value=True))
+            overrides = {
+                'arms.alpha_left.pose_offset_topic': '/p/offset',
+                'arms.alpha_left.pose_use_offset_topic': '/p/use_offset',
+                'arms.alpha_left.facing_offset_topic': '/f/left_offset',
+                'arms.alpha_left.facing_use_offset_topic': '/f/left_use_offset',
+            }
             stack.enter_context(patch.object(Node, 'declare_parameter',
-                lambda self, name, default: SimpleNamespace(value={
-                    'arms.alpha_left.pose_offset_topic': '/p/offset',
-                    'arms.alpha_left.pose_use_offset_topic': '/p/use_offset',
-                    'arms.alpha_left.facing_offset_topic': '/f/left_offset',
-                    'arms.alpha_left.facing_use_offset_topic': '/f/left_use_offset',
-                }.get(name, default))))
+                lambda self, name, default: SimpleNamespace(value=overrides.get(name, default))))
             stack.enter_context(patch.object(Node, 'get_clock', return_value=SimpleNamespace(now=lambda: Time(seconds=42))))
             stack.enter_context(patch.object(module, 'Buffer'))
             stack.enter_context(patch.object(module, 'TransformListener'))
@@ -541,6 +542,17 @@ class NodeConstructionTest(unittest.TestCase):
             self.assertIs(node.sessions[1].tips[tool], node.tips['facing'][tool])
             self.assertEqual(len(node.state_publishers), 2)
             self.assertEqual(len(node.editor_services), 2)
+            self.assertTrue(node.destroy_node())
+
+            overrides.update(robot_namespace="girona500", description_profile="single_bravo")
+            node = PlanningMarkerNode()
+            self.assertEqual(len(node.sessions), 1)
+            session = node.sessions[0]
+            self.assertEqual(session.target.arm_names, ["bravo"])
+            self.assertEqual(session.target.tool_frames, ["girona500/bravo/tool"])
+            self.assertEqual(session.target.marker_namespace, "/girona500/manipulation/cartesian_goal_markers")
+            self.assertEqual(session.family, "bravo")
+            self.assertEqual(len(node.editor_services), 1)
             self.assertTrue(node.destroy_node())
 
 

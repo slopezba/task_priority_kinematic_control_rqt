@@ -59,8 +59,6 @@ class CartesianTabTest(unittest.TestCase):
         for name, replacement in (
             ("Buffer", MagicMock(return_value=self.buffer)),
             ("TransformListener", MagicMock()),
-            ("arm_frames", lambda: {"arm_a": "tool_a", "arm_b": "tool_b"}),
-            ("relative_reference_frame", lambda: "robot_base"),
             ("ActionClient", MagicMock(return_value=self.client)),
         ):
             patcher = patch.object(module, name, replacement)
@@ -70,7 +68,10 @@ class CartesianTabTest(unittest.TestCase):
                         side_effect=ImportError('isolated manual UI test'))
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.tab = module.BimanualCartesianTab(self.node)
+        profile = module.RobotProfile()
+        profile.arm_frames = lambda: {"arm_a": "tool_a", "arm_b": "tool_b"}
+        profile.base_frame = "robot_base"
+        self.tab = module.BimanualCartesianTab(self.node, profile)
         self.tab._markers.show.setChecked(False)
 
     def tearDown(self):
@@ -410,7 +411,10 @@ class PanelIntegrationTest(unittest.TestCase):
 
         context = Context()
         node = MagicMock()
-        with patch.object(panel, "Node", return_value=node), \
+        with patch.dict(panel.os.environ, {
+                "TASK_PRIORITY_RQT_ROBOT_NAMESPACE": "cirtesub",
+                "TASK_PRIORITY_RQT_DESCRIPTION_PROFILE": ""}), \
+                patch.object(panel, "Node", return_value=node), \
                 patch.object(panel, "ActionClient"), \
                 patch.object(panel.rclpy, "get_default_context") as ros_context, \
                 patch.object(panel.TaskPriorityPanel, "_refresh_tasks"), \
@@ -437,6 +441,22 @@ class PanelIntegrationTest(unittest.TestCase):
             self.assertTrue(cart._markers.closed)
             self.assertTrue(pair._markers.closed)
             node.destroy_node.assert_called_once()
+            context.widget.close()
+
+            with patch.dict(panel.os.environ, {
+                    "TASK_PRIORITY_RQT_ROBOT_NAMESPACE": "girona500",
+                    "TASK_PRIORITY_RQT_DESCRIPTION_PROFILE": "single_bravo"}):
+                single = panel.TaskPriorityPanel(context)
+            self.assertIsNone(single._bimanual_cartesian_tab)
+            self.assertEqual(single._cartesian_tab.arm_combo.currentText(), "bravo")
+            self.assertEqual(single._cartesian_tab.tool_frame_edit.text(), "girona500/bravo/tool")
+            self.assertEqual(single._plan_joint_arm_combo.count(), 1)
+            self.assertEqual(single._plan_joint_arm_combo.currentData(), "left")
+            self.assertEqual(single._predefined_pose_combo.currentText(), "home")
+            self.assertEqual(len(single._plan_joint_positions_edit.text().split(",")), 6)
+            self.assertIn("/girona500/bravo/controller/task_priority/list_tasks",
+                          [call.args[1] for call in node.create_client.call_args_list])
+            single.shutdown_plugin()
             context.widget.close()
 
 
