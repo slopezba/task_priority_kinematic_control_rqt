@@ -423,12 +423,13 @@ class TaskPriorityPanel(Plugin):
         roll_row.addWidget(self._facing_roll_spin)
         roll_row.addWidget(self._facing_keep_roll_checkbox)
         self._facing_distance_spin = QDoubleSpinBox()
-        # Slider in millimetres (0.001-0.5 m); distance must be > 0 so it starts at 1 mm.
+        # Slider in millimetres (-0.2-0.5 m). A negative distance is only accepted by signed
+        # distance tasks (the right EE went through the left one); the others reject it.
         self._facing_distance_slider = QSlider(Qt.Horizontal)
-        self._facing_distance_slider.setRange(1, 500)
+        self._facing_distance_slider.setRange(-200, 500)
         self._facing_distance_slider.setSingleStep(1)
         self._facing_distance_slider.setPageStep(10)
-        self._facing_distance_spin.setRange(0.001, 0.5)
+        self._facing_distance_spin.setRange(-0.2, 0.5)
         self._facing_distance_spin.setDecimals(3)
         self._facing_distance_spin.setSingleStep(0.01)
         self._facing_distance_spin.setSuffix(" m")
@@ -874,6 +875,12 @@ class TaskPriorityPanel(Plugin):
             return list(task.joint_names)
         if task is not None and "EndEffectorsFacingTask" in task.plugin and len(values) == 6:
             return list(FACING_GAIN_LABELS)
+        if task is not None and "FacingPointingTask" in task.plugin and len(values) == 4:
+            return list(FACING_GAIN_LABELS[:4])
+        if task is not None and "FacingRollTask" in task.plugin and len(values) == 1:
+            return ["roll"]
+        if task is not None and "FacingDistanceTask" in task.plugin and len(values) == 1:
+            return ["distance"]
         if len(values) == 6:
             return ["x", "y", "z", "roll", "pitch", "yaw"]
         if len(values) == 3:
