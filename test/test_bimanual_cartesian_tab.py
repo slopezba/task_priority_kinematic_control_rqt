@@ -104,6 +104,16 @@ class CartesianTabTest(unittest.TestCase):
         result.joint_trajectory.points = [point]
         handle.result.set_result(SimpleNamespace(status=status, result=result))
 
+    def test_initial_posture_feedback_keeps_the_proposal_visible(self):
+        self.tab._busy = True
+        generation = self.tab._generation
+        summary = "Measured cost 10, proposed cost 1, minimum clearance 0.05"
+        self.tab._feedback(SimpleNamespace(feedback=SimpleNamespace(
+            current_stage="initial_posture_proposed", progress=0.75, message=summary)), generation)
+        self.tab._feedback(SimpleNamespace(feedback=SimpleNamespace(
+            current_stage="waiting_for_execute", progress=0.8, message="Proposal published")), generation)
+        self.assertEqual(self.tab.proposal_label.text(), summary)
+
     def test_goal_preserves_zero_constraints_and_sends_the_facing_target(self):
         self.tab.left_axis_combo.setCurrentText("-z")
         self.tab.right_axis_combo.setCurrentText("+y")

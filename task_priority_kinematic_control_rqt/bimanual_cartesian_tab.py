@@ -237,6 +237,9 @@ class BimanualCartesianTab(QWidget):
         self.feedback_label.setWordWrap(True)
         self.result_label.setWordWrap(True)
         footer.addRow("Progress", self.progress)
+        self.proposal_label = QLabel("")
+        self.proposal_label.setWordWrap(True)
+        footer.addRow("Proposed posture", self.proposal_label)
         footer.addRow("Feedback", self.feedback_label)
         footer.addRow("Result", self.result_label)
         self._configure_diagnostic_copy(footer)
@@ -431,6 +434,7 @@ class BimanualCartesianTab(QWidget):
             self._cancel_future = None
             self.progress.setValue(0)
             self.feedback_label.setText("Sending Cartesian goal...")
+            self.proposal_label.clear()
             self.result_label.clear()
             self._update_controls()
             self._markers.prepare_goal(goal,
@@ -490,6 +494,8 @@ class BimanualCartesianTab(QWidget):
             return
         feedback = message.feedback
         self._waiting = feedback.current_stage == "waiting_for_execute"
+        if feedback.current_stage == "initial_posture_proposed":
+            self.proposal_label.setText(feedback.message)
         self.progress.setValue(round(max(0.0, min(1.0, feedback.progress)) * 100))
         self.feedback_label.setText(f"{feedback.current_stage}: {feedback.message}")
         self._update_controls()
