@@ -112,6 +112,11 @@ class MarkerSession:
 
     def edit(self, incoming, read_tf=False, for_goal=False):
         self.validate(incoming)
+        if for_goal:
+            for tool in incoming.tool_frames:
+                tip = self.tips.get(tool)
+                if tip is not None and tip.use:
+                    tip.fresh_offset()
         old = self.target
         if old.bimanual and incoming.frame_id != old.frame_id:
             raise ValueError('Bimanual reference frame must match the configured marker/planner frame')
@@ -331,12 +336,14 @@ class PlanningMarkerNode(Node):
             raise ValueError('Configure at least one arm')
         # Pose and facing tasks can control different points on the same tool.
         self.tips = {'pose': {}, 'facing': {}}
-        max_ages = {'pose': self.declare_parameter('tip_offset_max_age', 1.0).value,
+        pose_max_age, pose_topics = profile.pose_offset_settings()
+        max_ages = {'pose': self.declare_parameter('tip_offset_max_age', pose_max_age).value,
                     'facing': self.declare_parameter('facing.offset_max_age', 0.5).value}
         for task, tips in self.tips.items():
             for arm, tool in zip(arms, tools):
-                offset_topic = self.declare_parameter(f'arms.{arm}.{task}_offset_topic', '').value
-                use_topic = self.declare_parameter(f'arms.{arm}.{task}_use_offset_topic', '').value
+                offset, use = pose_topics.get(arm, ('', '')) if task == 'pose' else ('', '')
+                offset_topic = self.declare_parameter(f'arms.{arm}.{task}_offset_topic', offset).value
+                use_topic = self.declare_parameter(f'arms.{arm}.{task}_use_offset_topic', use).value
                 if offset_topic and use_topic:
                     tips[tool] = TipOffset(self, tool, offset_topic, use_topic, max_ages[task], self.tip_changed)
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)

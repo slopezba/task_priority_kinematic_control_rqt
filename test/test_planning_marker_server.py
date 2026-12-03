@@ -76,8 +76,8 @@ class SessionTest(unittest.TestCase):
         for session in self.sessions:
             session.close()
 
-    def session(self, bimanual=False):
-        session = MarkerSession(self.node, self.buffer, initial_target(bimanual))
+    def session(self, bimanual=False, family='alpha'):
+        session = MarkerSession(self.node, self.buffer, initial_target(bimanual), family=family)
         self.sessions.append(session)
         return session
 
@@ -97,6 +97,25 @@ class SessionTest(unittest.TestCase):
         self.assertTrue(all(len(m.controls) == 7 for m in response.markers))
         self.assertTrue(all(len(m.controls[0].markers) == 3 for m in response.markers))
         self.assertNotIn('python_qt_binding', sys.modules.get(MarkerSession.__module__).__dict__)
+
+    def test_bravo_meshes_use_tool_relative_visual_origins(self):
+        session = self.session(family='bravo')
+        marker, = session.server.getInteractiveMarkersCallback(None, GetInteractiveMarkers.Response()).markers
+        self.assertEqual(marker.pose, session.target.target_pose.pose)
+        self.assertEqual(len(marker.controls), 7)
+        resources = 'package://girona500_description/meshes/bravo/end_effectors/jaws/'
+        half = math.sqrt(0.5)
+        meshes = marker.controls[0].markers
+        self.assertEqual(len(meshes), 3)
+        for mesh, (name, position, quaternion) in zip(meshes, (
+                ('jaws_base', (0.0, 0.0, -0.26034), (0.0, -half, 0.0, half)),
+                ('finger_small', (0.0269, 0.0, -0.10058), (half, 0.0, half, 0.0)),
+                ('finger_large', (-0.0269, 0.0, -0.10058), (half, 0.0, half, 0.0)))):
+            self.assertEqual(mesh.type, Marker.MESH_RESOURCE)
+            self.assertEqual(mesh.mesh_resource, f'{resources}{name}.obj')
+            actual_position, actual_quaternion = pose_components(mesh.pose)
+            for actual, expected in zip(actual_position + actual_quaternion, position + quaternion):
+                self.assertAlmostEqual(actual, expected)
 
     def test_read_tf_aligns_gripper_meshes_without_changing_tool_targets(self):
         # Derive the expected geometry from the robot description, including
@@ -380,13 +399,17 @@ class TipOffsetTest(unittest.TestCase):
         self.sessions.append(session)
         return session
 
-    def read(self, session):
+    def request(self, session, operation):
         request = Request()
-        request.operation, request.client_id = Request.READ_TF, 'editor'
+        request.operation, request.client_id = operation, 'editor'
         request.expected_revision, request.target = session.target.revision, deepcopy(session.target)
+        request.target.action_name = '/plan'
         response = SimpleNamespace(success=False, message='', state=None)
         host = SimpleNamespace(edit_type=API, marker_state_type=Target)
         return PlanningMarkerNode.update_target(host, session, request, response)
+
+    def read(self, session):
+        return self.request(session, Request.READ_TF)
 
     def visual(self, session):
         response = session.server.getInteractiveMarkersCallback(None, GetInteractiveMarkers.Response())
@@ -446,6 +469,25 @@ class TipOffsetTest(unittest.TestCase):
             response = self.read(session)
         self.assertFalse(response.success)
         self.assertIn('stale', response.message)
+
+    def test_lock_requires_a_fresh_offset_and_preserves_the_tip_target(self):
+        session = self.session()
+        self.tip._use_received(SimpleNamespace(data=True))
+        self.tip._offset_received(offset_message('left_tip'))
+        self.assertTrue(self.read(session).success)
+        with patch('task_priority_kinematic_control_rqt.tip_offset.time.monotonic',
+                   return_value=self.tip.seen + 2.0):
+            rejected = self.request(session, Request.LOCK)
+        self.assertFalse(rejected.success)
+        self.assertIn('stale', rejected.message)
+        self.assertFalse(session.target.locked)
+
+        self.tip._offset_received(offset_message('left_tip'))
+        locked = self.request(session, Request.LOCK)
+        self.assertTrue(locked.success, locked.message)
+        marker, = session.server.getInteractiveMarkersCallback(None, GetInteractiveMarkers.Response()).markers
+        self.assertEqual(marker.pose, locked.state.target_pose.pose)
+        self.assertAlmostEqual(marker.pose.position.z, 0.2)
 
     def test_toggling_use_offset_rereads_the_pose_of_the_new_point(self):
         session = self.session()
@@ -552,6 +594,12 @@ class NodeConstructionTest(unittest.TestCase):
             self.assertEqual(session.target.tool_frames, ["girona500/bravo/tool"])
             self.assertEqual(session.target.marker_namespace, "/girona500/manipulation/cartesian_goal_markers")
             self.assertEqual(session.family, "bravo")
+            tip = session.tips["girona500/bravo/tool"]
+            self.assertEqual(tip.max_age, 0.5)
+            subscription_calls = node.create_subscription.call_args_list
+            topic = "/girona500/bravo/controller/task_priority/tasks/left_pose"
+            self.assertIn(f"{topic}/offset", [call.args[1] for call in subscription_calls])
+            self.assertIn(f"{topic}/use_offset", [call.args[1] for call in subscription_calls])
             self.assertEqual(len(node.editor_services), 1)
             self.assertTrue(node.destroy_node())
 

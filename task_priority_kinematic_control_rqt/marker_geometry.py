@@ -170,35 +170,51 @@ def frame_visual(length=0.12):
     return visual
 
 
-def gripper_marker(name, label, frame, pose, color, editable, tip=False, family="alpha"):
-    """Draw the Alpha gripper at its tool frame, or axes for Bravo and offset tips."""
-    marker = InteractiveMarker()
-    marker.name, marker.header.frame_id = name, frame
-    marker.description = label + (" — target" if editable else " — locked target") + (" (tip)" if tip else "")
-    # Match end_effector_marker_scale in task_priority_target_markers.yaml.
-    marker.pose, marker.scale = deepcopy(pose), 0.10
-    if tip or family == "bravo":
-        marker.controls.append(frame_visual())
-        return _with_axis_controls(marker, editable)
-    visual = InteractiveMarkerControl()
-    visual.name, visual.always_visible = "gripper", True
-    visual.orientation.w = 1.0
-    # The meshes use standard_jaws_base_link coordinates; targets use
-    # standard_jaws_tool. Invert tool_joint from standard_jaws.urdf.xacro
-    # (xyz="0 0 0.04", rpy="0 -1.571 0") for the visual only.
+def _bravo_gripper_meshes():
+    # jaws_macro.urdf.xacro, with both finger joints at zero. The tool
+    # shares the jaws base orientation and sits 0.14034 m along its Z axis.
+    root = "package://girona500_description/meshes/bravo/end_effectors/jaws/"
+    half = math.sqrt(0.5)
+    yield root + "jaws_base.obj", pose_from_components(
+        [0.0, 0.0, -0.14034 - 0.12], [0.0, -half, 0.0, half])
+    for resource, x in (("finger_small.obj", 0.0269), ("finger_large.obj", -0.0269)):
+        # Rz(pi) from the finger joint followed by Ry(-pi/2) from its visual.
+        yield root + resource, pose_from_components(
+            [x, 0.0, 0.03976 - 0.14034], [half, 0.0, half, 0.0])
+
+
+def _alpha_gripper_meshes():
+    # Invert tool_joint from standard_jaws.urdf.xacro (xyz="0 0 0.04", rpy="0 -1.571 0").
     base_in_tool = Transform()
     base_in_tool.rotation.y = math.sin(1.571 / 2.0)
     base_in_tool.rotation.w = math.cos(1.571 / 2.0)
     base_in_tool.translation.x = -0.04 * math.sin(1.571)
     base_in_tool.translation.z = -0.04 * math.cos(1.571)
-    for resource, offset in (("RS1-124.stl", None), ("RS1-130.stl", 0.0155), ("RS1-139.stl", -0.0155)):
+    root = "package://alpha_description/meshes/end_effectors/"
+    for resource, y, z in (("RS1-124.stl", 0.0, 0.0), ("RS1-130.stl", 0.0155, 0.0069),
+                           ("RS1-139.stl", -0.0155, 0.0069)):
+        pose = pose_from_components([0.0, y, z], [0, 0, 0, 1])
+        yield root + resource, transform_pose(pose, base_in_tool)
+
+
+def gripper_marker(name, label, frame, pose, color, editable, tip=False, family="alpha"):
+    """Draw a gripper at its tool frame or axes at the controlled offset point."""
+    marker = InteractiveMarker()
+    marker.name, marker.header.frame_id = name, frame
+    marker.description = label + (" — target" if editable else " — locked target") + (" (tip)" if tip else "")
+    # Match end_effector_marker_scale in task_priority_target_markers.yaml.
+    marker.pose, marker.scale = deepcopy(pose), 0.10
+    if tip:
+        marker.controls.append(frame_visual())
+        return _with_axis_controls(marker, editable)
+    visual = InteractiveMarkerControl()
+    visual.name, visual.always_visible = "gripper", True
+    visual.orientation.w = 1.0
+    meshes = _bravo_gripper_meshes() if family == "bravo" else _alpha_gripper_meshes()
+    for resource, mesh_pose in meshes:
         mesh = Marker()
         mesh.type = Marker.MESH_RESOURCE
-        mesh.mesh_resource = "package://alpha_description/meshes/end_effectors/" + resource
-        mesh.pose.orientation.w = 1.0
-        if offset is not None:
-            mesh.pose.position.y, mesh.pose.position.z = offset, 0.0069
-        mesh.pose = transform_pose(mesh.pose, base_in_tool)
+        mesh.mesh_resource, mesh.pose = resource, mesh_pose
         mesh.scale.x = mesh.scale.y = mesh.scale.z = 1.0
         mesh.color.r, mesh.color.g, mesh.color.b, mesh.color.a = *color, 0.65
         visual.markers.append(mesh)

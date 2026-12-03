@@ -73,6 +73,22 @@ class RobotProfile(RobotSettings):
     def arm_frames(self):
         return {arm: self.tool_frame(arm) for arm in self.arm_names}
 
+    def pose_offset_settings(self):
+        """Use the Cartesian planner profile's offset topics and freshness limit."""
+        try:
+            config = self.planner_config(self.config_path("single_arm_cartesian_planner"))
+        except FileNotFoundError:
+            config = {}
+        topics = {}
+        for arm in self.arm_names:
+            prefix = f"arms.{arm}"
+            target = config.get(f"{prefix}.pose_target_topic", "")
+            if target.endswith("/target"):
+                task = target.removesuffix("/target")
+                topics[arm] = (config.get(f"{prefix}.pose_offset_topic", f"{task}/offset"),
+                               f"{task}/use_offset")
+        return config.get("pose.offset_max_age", 0.5), topics
+
     def canonical_arm(self, arm):
         arm = arm.strip("/")
         prefix = f"{self.namespace}/" if self.namespace else ""

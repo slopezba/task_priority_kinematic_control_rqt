@@ -318,11 +318,11 @@ el servidor del marker de planificación (`planning_marker_server`) trabaja con 
 - En lugar de las mallas de la pinza se dibuja un **frame de ejes** (x rojo, y verde, z azul); sigue siendo
   arrastrable en los seis ejes y la descripción añade `(tip)`.
 - Al activar o desactivar `use_offset` el marker se vuelve a leer en el nuevo punto (un objetivo ya reservado
-  no se mueve). Si `use_offset` está activo y no llega un offset reciente (más viejo que `tip_offset_max_age`,
-  1 s), la lectura falla con un mensaje; nunca cae al tool en silencio.
+  no se mueve). Si `use_offset` está activo, la lectura y la reserva requieren un offset reciente. El parámetro
+  `tip_offset_max_age` toma el valor del perfil del planificador (0,5 s por defecto).
 
 El servidor lee, por brazo, `arms.<arm>.pose_offset_topic` (`PoseStamped` en el frame del tool) y
-`arms.<arm>.pose_use_offset_topic` (`std_msgs/Bool`, `transient_local`). `manipulation_actions.launch.py` los
-deriva de `arms.<arm>.pose_target_topic`; sin ellos el marker se comporta como antes. Con "Show markers"
+`arms.<arm>.pose_use_offset_topic` (`std_msgs/Bool`, `transient_local`). Los valores por defecto vienen
+del perfil del planificador cartesiano. `manipulation_actions.launch.py` puede sobreescribirlos. Con "Show markers"
 desactivado, la pestaña lee la pose del tool por TF directamente (no conoce el offset).
 
