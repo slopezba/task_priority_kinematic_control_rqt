@@ -413,6 +413,8 @@ class TaskPriorityPanel(Plugin):
         self._facing_roll_spin.setSingleStep(5.0)
         self._facing_roll_spin.setSuffix(" deg")
         self._facing_roll_spin.setValue(180.0)
+        self._facing_send_all_checkbox = QCheckBox("Send to all facing tasks")
+        self._facing_send_all_checkbox.setChecked(True)
         self._facing_keep_roll_checkbox = QCheckBox("Keep current roll")
         self._facing_keep_roll_checkbox.toggled.connect(
             lambda checked: self._facing_roll_spin.setEnabled(not checked)
@@ -446,6 +448,7 @@ class TaskPriorityPanel(Plugin):
             "roll is measured around the left->right line, from the left reference axis to the right one."
         )
         help_label.setWordWrap(True)
+        layout.addRow(self._facing_send_all_checkbox)
         layout.addRow("Left pointing axis", self._facing_left_axis_combo)
         layout.addRow("Right pointing axis", self._facing_right_axis_combo)
         layout.addRow("Relative roll", roll_row)
@@ -1494,6 +1497,21 @@ class TaskPriorityPanel(Plugin):
         self._live_joint_target_checkbox.setVisible(False)
         self._goal_button.setEnabled(False)
 
+    def _facing_target_task_ids(self, selected_id):
+        if not self._facing_send_all_checkbox.isChecked():
+            return [selected_id]
+        task_ids = [
+            task_id for task_id, task in self._targetable_tasks.items()
+            if task.target_type == "facing"
+        ]
+        return sorted(
+            task_ids,
+            key=lambda task_id: (
+                getattr(self._targetable_tasks[task_id], "priority", float("inf")),
+                task_id,
+            ),
+        )
+
     def _send_target(self):
         task_id = self._goal_task_combo.currentData()
         task = self._targetable_tasks.get(task_id)
@@ -1537,7 +1555,8 @@ class TaskPriorityPanel(Plugin):
             return
 
         if task.target_type == "facing":
-            self._publish_facing_target(task_id)
+            for facing_task_id in self._facing_target_task_ids(task_id):
+                self._publish_facing_target(facing_task_id)
             return
 
         self._show_error("Selected task does not accept runtime targets")
