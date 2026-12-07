@@ -181,6 +181,10 @@ class BimanualCartesianTab(QWidget):
         self.optimize_checkbox.setToolTip(
             "Whole-trajectory optimization requires the legacy combined facing plugin, "
             "the Facing backend and STPIK. It is unavailable with the split facing tasks.")
+        self.predictive_checkbox = QCheckBox("Use Predictive Local Planner")
+        self.predictive_checkbox.setToolTip(
+            "Use predictive recovery for this goal. Requires Facing, STPIK and "
+            "whole-trajectory optimization.")
         self.stpik_checkbox = QCheckBox("Use STPIK")
         self.stpik_checkbox.setChecked(True)
         self.stpik_checkbox.setToolTip(
@@ -214,6 +218,7 @@ class BimanualCartesianTab(QWidget):
         form.addRow("Execution Backend", self.backend_combo)
         form.addRow(self.posture_checkbox)
         form.addRow(self.optimize_checkbox)
+        form.addRow(self.predictive_checkbox)
         form.addRow(self.stpik_checkbox)
         form.addRow(self.execute_checkbox)
 
@@ -250,7 +255,7 @@ class BimanualCartesianTab(QWidget):
             self.distance_spin, self.pointing_tolerance_spin, self.roll_tolerance_spin,
             self.distance_tolerance_spin, self.read_pose_button, self.step_spin,
             self.planning_time_spin, self.velocity_scaling_spin, self.acceleration_scaling_spin,
-            self.backend_combo, self.execute_checkbox, self.optimize_checkbox,
+            self.backend_combo, self.execute_checkbox, self.optimize_checkbox, self.predictive_checkbox,
             self.orientation_fraction_spin, self.phase_distance_spin, self.tolerance_ramp_spin,
         ]
         self._markers = PlanningMarkerEditor(self, form, bimanual=True, profile=profile)
@@ -318,11 +323,15 @@ class BimanualCartesianTab(QWidget):
         self.send_button.setEnabled(editable)
         if hasattr(self, "stpik_checkbox"):
             backend = self.backend_combo.currentData()
+            facing_backend = backend in ("", "facing")
+            optimize = self.optimize_checkbox.isChecked()
             if backend != "facing":
                 self.posture_checkbox.setChecked(False)
+            if not (facing_backend and optimize):
+                self.predictive_checkbox.setChecked(False)
             self.posture_checkbox.setEnabled(editable and backend == "facing")
-            self.stpik_checkbox.setEnabled(editable and backend in ("", "facing")
-                                           and not self.optimize_checkbox.isChecked()
+            self.predictive_checkbox.setEnabled(editable and facing_backend and optimize)
+            self.stpik_checkbox.setEnabled(editable and facing_backend and not optimize
                                            and not self.posture_checkbox.isChecked())
         self.execute_button.setEnabled(
             self._waiting and self._goal_handle is not None and
@@ -400,7 +409,10 @@ class BimanualCartesianTab(QWidget):
         goal.optimize_initial_posture = (goal.execution_backend == "facing"
                                          and self.posture_checkbox.isChecked())
         goal.optimize_trajectory_nominal = self.optimize_checkbox.isChecked()
-        if goal.optimize_initial_posture:
+        goal.use_predictive_local_planner = (goal.optimize_trajectory_nominal
+                                             and goal.execution_backend in ("", "facing")
+                                             and self.predictive_checkbox.isChecked())
+        if goal.optimize_initial_posture or goal.use_predictive_local_planner:
             goal.use_stpik = True
         if goal.optimize_trajectory_nominal and goal.execution_backend not in ("", "facing"):
             raise ValueError("Optimize whole trajectory requires the Facing backend")

@@ -198,6 +198,49 @@ class CartesianTabTest(unittest.TestCase):
         self.tab.optimize_checkbox.setChecked(False)
         self.assertTrue(self.tab.stpik_checkbox.isEnabled())
 
+    def test_predictive_planner_is_sent_with_stpik_and_locked_during_planning(self):
+        self.assertFalse(self.tab.predictive_checkbox.isChecked())
+        self.assertFalse(self.tab.predictive_checkbox.isEnabled())
+        self.assertFalse(self.tab._goal_from_fields().use_predictive_local_planner)
+        self.tab.optimize_checkbox.click()
+        self.assertTrue(self.tab.predictive_checkbox.isEnabled())
+        self.assertFalse(self.tab._goal_from_fields().use_predictive_local_planner)
+        self.tab.predictive_checkbox.click()
+        self.tab.stpik_checkbox.setChecked(False)
+
+        handle = self.send_and_accept()
+        goal = self.client.send_goal_async.call_args.args[0]
+        self.assertTrue(goal.use_predictive_local_planner)
+        self.assertTrue(goal.use_stpik)
+        self.assertFalse(self.tab.predictive_checkbox.isEnabled())
+        self.complete(handle)
+        self.assertTrue(self.tab.predictive_checkbox.isEnabled())
+        self.assertTrue(self.tab.predictive_checkbox.isChecked())
+
+    def test_predictive_planner_is_cleared_when_optimization_is_turned_off(self):
+        self.tab.optimize_checkbox.click()
+        self.tab.predictive_checkbox.click()
+        self.tab.optimize_checkbox.click()
+        self.assertFalse(self.tab.predictive_checkbox.isEnabled())
+        self.assertFalse(self.tab.predictive_checkbox.isChecked())
+        self.assertFalse(self.tab._goal_from_fields().use_predictive_local_planner)
+
+    def test_predictive_planner_accepts_server_default_and_is_cleared_by_other_backends(self):
+        self.tab.optimize_checkbox.click()
+        self.tab.predictive_checkbox.click()
+        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData(""))
+        self.assertTrue(self.tab.predictive_checkbox.isEnabled())
+        self.assertTrue(self.tab._goal_from_fields().use_predictive_local_planner)
+        for backend in ("controller", "task"):
+            with self.subTest(backend=backend):
+                self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData(backend))
+                self.assertFalse(self.tab.predictive_checkbox.isEnabled())
+                self.assertFalse(self.tab.predictive_checkbox.isChecked())
+                self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("facing"))
+                self.assertTrue(self.tab.predictive_checkbox.isEnabled())
+                self.assertFalse(self.tab._goal_from_fields().use_predictive_local_planner)
+                self.tab.predictive_checkbox.click()
+
     def test_initial_posture_requires_facing_and_forces_stpik(self):
         self.assertFalse(self.tab._goal_from_fields().optimize_initial_posture)
         self.tab.stpik_checkbox.setChecked(False)
