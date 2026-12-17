@@ -310,8 +310,6 @@ class MarkerSession:
                 hand_geometry = {}
                 if self.family == "g1":
                     hand_geometry["side"] = "right" if target.arm_names[i].startswith("right") else "left"
-                    if tip:
-                        hand_geometry["tool_offset"] = self.tips[target.tool_frames[i]].pose
                 self.server.insert(gripper_marker(f'target_{self.epoch}_{i}', label, frame, pose, color,
                                                   not target.locked, tip=tip, family=self.family, **hand_geometry),
                                    feedback_callback=self.feedback)

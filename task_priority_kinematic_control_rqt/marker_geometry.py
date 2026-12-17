@@ -225,7 +225,7 @@ def _g1_hand_meshes(side):
             yield root + f"{side}_hand_{finger}_{index}_link.STL", pose
 
 
-def gripper_marker(name, label, frame, pose, color, editable, tip=False, family="alpha", side="left", tool_offset=None):
+def gripper_marker(name, label, frame, pose, color, editable, tip=False, family="alpha", side="left"):
     """Draw a gripper at its tool frame or axes at the controlled offset point."""
     marker = InteractiveMarker()
     marker.name, marker.header.frame_id = name, frame
@@ -234,8 +234,7 @@ def gripper_marker(name, label, frame, pose, color, editable, tip=False, family=
     marker.pose, marker.scale = deepcopy(pose), 0.10
     if tip:
         marker.controls.append(frame_visual())
-        if family != "g1" or tool_offset is None:
-            return _with_axis_controls(marker, editable)
+        return _with_axis_controls(marker, editable)
     visual = InteractiveMarkerControl()
     visual.name, visual.always_visible = "gripper", True
     visual.orientation.w = 1.0
@@ -243,15 +242,6 @@ def gripper_marker(name, label, frame, pose, color, editable, tip=False, family=
         meshes = _g1_hand_meshes(side)
     else:
         meshes = _bravo_gripper_meshes() if family == "bravo" else _alpha_gripper_meshes()
-    if family == "g1" and tip:
-        # The marker is at the controlled offset, so express the hand via its inverse.
-        position, (x, y, z, w) = pose_components(tool_offset)
-        inverse_rotation = [-x, -y, -z, w]
-        inverse_position = quaternion_product(
-            quaternion_product(inverse_rotation, [-v for v in position] + [0.0]),
-            [x, y, z, w])[:3]
-        inverse = pose_from_components(inverse_position, inverse_rotation)
-        meshes = [(resource, compose_pose(inverse, mesh_pose)) for resource, mesh_pose in meshes]
     for resource, mesh_pose in meshes:
         mesh = Marker()
         mesh.type = Marker.MESH_RESOURCE
