@@ -30,7 +30,8 @@ class RobotProfile(RobotSettings):
             self.family = "g1"
             self.tool_link = "grasping_frame"
             self.base_frame = self.world_frame
-        self.task_namespace = self.topic(f"{self.manager_namespace}/task_priority")
+        # An empty manager namespace (G1) would otherwise yield "//task_priority".
+        self.task_namespace = self.topic(f"{self.manager_namespace}/task_priority".lstrip("/"))
         self.task_topic_prefix = f"{self.task_namespace}/tasks"
         self.controller_node = f"{self.manager_topic}/task_priority_controller"
         self.output_topic = f"{self.task_namespace}/output"
