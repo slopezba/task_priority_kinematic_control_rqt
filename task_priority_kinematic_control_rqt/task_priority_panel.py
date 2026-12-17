@@ -1178,7 +1178,7 @@ class TaskPriorityPanel(Plugin):
         values = self._read_controller_parameters(["world_frame"])
         if values and values[0].type == ParameterType.PARAMETER_STRING:
             return values[0].string_value
-        return "world_ned"
+        return self._profile.world_frame
 
     def _sync_pose_goal_fields(self, task_id):
         state = self._latest_task_states.get(task_id)

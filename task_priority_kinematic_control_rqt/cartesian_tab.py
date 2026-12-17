@@ -48,7 +48,8 @@ class CartesianTab(BimanualCartesianTab):
         layout.addWidget(self.form_scroll, 1)
         note = QLabel("Absolute tool target in any TF frame. Changing the reference frame preserves "
                       "the physical target. Pose streams tool targets to the configured task hierarchy. "
-                      "For joint/base planning, base axes use world NED and unchecked DOFs stay fixed. "
+                      f"For joint/base planning, base axes use {'world' if profile.family == 'g1' else 'world NED'} "
+                      "and unchecked DOFs stay fixed. "
                       "Backend activation is manual.")
         note.setWordWrap(True)
         form.addRow(note)
@@ -66,8 +67,8 @@ class CartesianTab(BimanualCartesianTab):
         self.arm_combo.addItems(list(self._arm_frames))
         self.tool_frame_edit = QLineEdit(self._arm_frames.get(self.arm_combo.currentText(), ""))
         self.arm_combo.currentTextChanged.connect(self._arm_changed)
-        self.reference_frame_edit = QLineEdit("world_ned")
-        self._target_frame = "world_ned"
+        self.reference_frame_edit = QLineEdit(profile.world_frame)
+        self._target_frame = profile.world_frame
         self.reference_frame_edit.setToolTip("Any TF frame; changing it transforms the current target")
         self.reference_frame_edit.editingFinished.connect(self._change_reference_frame)
         self.tool_frame_edit.setToolTip("Used for TF reading; must match the configured arm tip")

@@ -78,10 +78,11 @@ def common_tool_poses(buffer, frame, tools, tips=None):
 
 class MarkerSession:
     """Single-threaded target authority; also usable without the editor wire API."""
-    def __init__(self, node, buffer, target, changed=lambda state: None, tips=None, family="alpha"):
+    def __init__(self, node, buffer, target, changed=lambda state: None, tips=None, family="alpha", world_frame="world_ned"):
         self.node, self.buffer, self.target, self.changed = node, buffer, target, changed
         self.tips = tips if tips is not None else {}
         self.family = family
+        self.world_frame = world_frame
         self.server = InteractiveMarkerServer(node, target.marker_namespace)
         self.frozen = None
         self.epoch = 0
@@ -187,16 +188,16 @@ class MarkerSession:
         stamp = self.target.target_pose.header.stamp
         if not self.target.bimanual:
             sources = set(self.target.tool_frames)
-            if self.target.frame_id != 'world_ned':
+            if self.target.frame_id != self.world_frame:
                 sources.add(self.target.frame_id)
-            latest = [self.buffer.lookup_transform('world_ned', s, Time()) for s in sources if s != 'world_ned']
+            latest = [self.buffer.lookup_transform(self.world_frame, s, Time()) for s in sources if s != self.world_frame]
             stamps = [tf.header.stamp for tf in latest if tf.header.stamp.sec or tf.header.stamp.nanosec]
             stamp = min(stamps, key=lambda s: (s.sec, s.nanosec)) if stamps else self.node.get_clock().now().to_msg()
             pose = self.target.target_pose.pose
-            if self.target.frame_id != 'world_ned':
-                tf = self.buffer.lookup_transform('world_ned', self.target.frame_id, Time.from_msg(stamp))
+            if self.target.frame_id != self.world_frame:
+                tf = self.buffer.lookup_transform(self.world_frame, self.target.frame_id, Time.from_msg(stamp))
                 pose = transform_pose(pose, tf.transform)
-            frozen = ('world_ned', [deepcopy(pose)])
+            frozen = (self.world_frame, [deepcopy(pose)])
         if self.status_subscription is not None:
             self.node.destroy_subscription(self.status_subscription)
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
@@ -306,8 +307,13 @@ class MarkerSession:
                 label = (("Left" if i == 0 else "Right") + " — " if target.bimanual else "Cartesian — ") + target.arm_names[i]
                 color = ((0.2, 0.8, 1.0) if i == 0 else (1.0, 0.55, 0.15)) if target.bimanual else (0.65, 0.35, 1.0)
                 tip = target.tool_frames[i] in self.tips and self.tips[target.tool_frames[i]].use
+                hand_geometry = {}
+                if self.family == "g1":
+                    hand_geometry["side"] = "right" if target.arm_names[i].startswith("right") else "left"
+                    if tip:
+                        hand_geometry["tool_offset"] = self.tips[target.tool_frames[i]].pose
                 self.server.insert(gripper_marker(f'target_{self.epoch}_{i}', label, frame, pose, color,
-                                                  not target.locked, tip=tip, family=self.family),
+                                                  not target.locked, tip=tip, family=self.family, **hand_geometry),
                                    feedback_callback=self.feedback)
         self.server.applyChanges()
 
@@ -355,17 +361,21 @@ class PlanningMarkerNode(Node):
             namespace = self.declare_parameter(
                 f"{mode}.marker_namespace", profile.marker_namespace(bimanual)).value
             frame = self.declare_parameter(
-                f"{mode}.reference_frame", profile.base_frame if bimanual else "world_ned").value
+                f"{mode}.reference_frame", profile.base_frame if bimanual else profile.world_frame).value
             count = 2 if bimanual else 1
             selected_arms = self.declare_parameter(f'{mode}.arm_names', list(arms[:count])).value
             selected_tools = self.declare_parameter(f'{mode}.tool_frames', list(tools[:count])).value
             target = Target(bimanual=bimanual, marker_namespace=namespace, frame_id=frame,
                             arm_names=list(selected_arms), tool_frames=list(selected_tools))
+            if profile.family == "g1" and bimanual:
+                target.left_pointing_axis = Vector3(z=-1.0)
+                target.right_pointing_axis = Vector3(z=1.0)
             endpoint = profile.marker_endpoint(bimanual)
             publisher = self.create_publisher(PlanningTargetState, endpoint + '/state', qos)
             session = MarkerSession(self, self.buffer, target,
                 changed=lambda state, pub=publisher: pub.publish(state.message(PlanningTargetState)),
-                tips=self.tips['facing' if bimanual else 'pose'], family=profile.family)
+                tips=self.tips['facing' if bimanual else 'pose'], family=profile.family,
+                world_frame=profile.world_frame)
             self.sessions.append(session)
             self.state_publishers.append(publisher)
             self.editor_services.append(self.create_service(UpdatePlanningTarget, endpoint + '/update',

@@ -23,8 +23,13 @@ class RobotProfile(RobotSettings):
         description = self.profile.get("description", {})
         arms = description.get("arms")
         self.family = arms.get("family", "alpha") if isinstance(arms, dict) else "alpha"
+        self.world_frame = "world" if self.description_package == "g1_bringup" else "world_ned"
         self.tool_link = "tool" if self.family == "bravo" else "standard_jaws_tool"
         self.base_frame = self.topic("base_link").lstrip("/")
+        if self.description_package == "g1_bringup":
+            self.family = "g1"
+            self.tool_link = "grasping_frame"
+            self.base_frame = self.world_frame
         self.task_namespace = self.topic(f"{self.manager_namespace}/task_priority")
         self.task_topic_prefix = f"{self.task_namespace}/tasks"
         self.controller_node = f"{self.manager_topic}/task_priority_controller"
@@ -68,6 +73,8 @@ class RobotProfile(RobotSettings):
         return self.manipulation(f"planning_targets/{mode}")
 
     def tool_frame(self, arm):
+        if self.family == "g1":
+            return f"{arm.removesuffix('_arm')}_{self.tool_link}"
         return self.topic(f"{arm}/{self.tool_link}").lstrip("/")
 
     def arm_frames(self):
@@ -99,6 +106,11 @@ class RobotProfile(RobotSettings):
         joints = self._controller_parameters(self.controller(arm)).get("joints")
         if joints:
             return [joint.rsplit("/", 1)[-1] for joint in joints]
+        if self.family == "g1":
+            side = self.canonical_arm(arm).removesuffix("_arm")
+            return [f"{side}_{joint}_joint" for joint in (
+                "shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow",
+                "wrist_roll", "wrist_pitch", "wrist_yaw")]
         if self.family == "bravo":
             return [f"joint{i}" for i in range(1, 7)]
         return ["axis_b", "axis_c", "axis_d", "axis_e"]

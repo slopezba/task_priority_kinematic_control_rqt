@@ -249,3 +249,18 @@ class MarkerClientTest(unittest.TestCase):
         old_callback(initial_target())
         self.app.processEvents()
         self.assertIsNone(self.editor.confirmed)
+
+
+def test_g1_hand_marker_geometry():
+    from task_priority_kinematic_control_rqt.marker_geometry import gripper_marker
+    for side, offset in (("left", (0.131408, -0.051200, -0.005638)),
+                         ("right", (0.101430, 0.043836, 0.002559))):
+        pose = pose_from_components([0, 0, 0], [0, 0, 0, 1])
+        marker = gripper_marker("target", side, "world", pose, (1., 1., 1.),
+                                True, family="g1", side=side)
+        meshes = marker.controls[0].markers
+        assert len(meshes) == 8
+        assert meshes[0].mesh_resource == (
+            f"package://g1_bringup/description_files/meshes/{side}_hand_palm_link.STL")
+        position = meshes[0].pose.position
+        assert (position.x, position.y, position.z) == tuple(-v for v in offset)

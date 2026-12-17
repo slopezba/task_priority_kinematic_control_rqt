@@ -197,7 +197,35 @@ def _alpha_gripper_meshes():
         yield root + resource, transform_pose(pose, base_in_tool)
 
 
-def gripper_marker(name, label, frame, pose, color, editable, tip=False, family="alpha"):
+def _g1_hand_meshes(side):
+    """Dex3 visual transforms at the fitted pinch (standing_pose.GRASP_ANGLES)."""
+    root = "package://g1_bringup/description_files/meshes/"
+    offsets = {"left": (0.131408, -0.051200, -0.005638),
+               "right": (0.101430, 0.043836, 0.002559)}
+    angles = {"left": (-0.18695814, 1.04719755, 0.94719369, -0.14226136,
+                       -1.32679801, -0.86516510, -0.00000141),
+              "right": (-0.26806372, -0.26002416, -1.53996340, 0.29412204,
+                        1.74532925, 0.00390246, 1.74532925)}
+    sign = 1 if side == "left" else -1
+    palm = pose_from_components([-v for v in offsets[side]], [0, 0, 0, 1])
+    yield root + f"{side}_hand_palm_link.STL", palm
+    # URDF joint origins and axes, with identity mesh visual origins.
+    fingers = (
+        ("thumb", ((0.0255, 0, 0), (-0.0025, -sign * 0.0193, 0),
+                   (0, -sign * 0.0458, 0)), angles[side][:3]),
+        ("middle", ((0.0777, sign * 0.0016, -0.0285), (0.0458, 0, 0)), angles[side][3:5]),
+        ("index", ((0.0777, sign * 0.0016, 0.0285), (0.0458, 0, 0)), angles[side][5:]),
+    )
+    for finger, origins, joint_angles in fingers:
+        pose = palm
+        for index, (origin, angle) in enumerate(zip(origins, joint_angles)):
+            sine, cosine = math.sin(angle / 2), math.cos(angle / 2)
+            rotation = [0, sine, 0, cosine] if finger == "thumb" and index == 0 else [0, 0, sine, cosine]
+            pose = compose_pose(pose, pose_from_components(origin, rotation))
+            yield root + f"{side}_hand_{finger}_{index}_link.STL", pose
+
+
+def gripper_marker(name, label, frame, pose, color, editable, tip=False, family="alpha", side="left", tool_offset=None):
     """Draw a gripper at its tool frame or axes at the controlled offset point."""
     marker = InteractiveMarker()
     marker.name, marker.header.frame_id = name, frame
@@ -206,11 +234,24 @@ def gripper_marker(name, label, frame, pose, color, editable, tip=False, family=
     marker.pose, marker.scale = deepcopy(pose), 0.10
     if tip:
         marker.controls.append(frame_visual())
-        return _with_axis_controls(marker, editable)
+        if family != "g1" or tool_offset is None:
+            return _with_axis_controls(marker, editable)
     visual = InteractiveMarkerControl()
     visual.name, visual.always_visible = "gripper", True
     visual.orientation.w = 1.0
-    meshes = _bravo_gripper_meshes() if family == "bravo" else _alpha_gripper_meshes()
+    if family == "g1":
+        meshes = _g1_hand_meshes(side)
+    else:
+        meshes = _bravo_gripper_meshes() if family == "bravo" else _alpha_gripper_meshes()
+    if family == "g1" and tip:
+        # The marker is at the controlled offset, so express the hand via its inverse.
+        position, (x, y, z, w) = pose_components(tool_offset)
+        inverse_rotation = [-x, -y, -z, w]
+        inverse_position = quaternion_product(
+            quaternion_product(inverse_rotation, [-v for v in position] + [0.0]),
+            [x, y, z, w])[:3]
+        inverse = pose_from_components(inverse_position, inverse_rotation)
+        meshes = [(resource, compose_pose(inverse, mesh_pose)) for resource, mesh_pose in meshes]
     for resource, mesh_pose in meshes:
         mesh = Marker()
         mesh.type = Marker.MESH_RESOURCE
