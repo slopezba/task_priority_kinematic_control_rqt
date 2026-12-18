@@ -366,7 +366,7 @@ class PlanningMarkerNode(Node):
             target = Target(bimanual=bimanual, marker_namespace=namespace, frame_id=frame,
                             arm_names=list(selected_arms), tool_frames=list(selected_tools))
             if profile.family == "g1" and bimanual:
-                target.left_pointing_axis = Vector3(z=1.0)
+                target.left_pointing_axis = Vector3(z=-1.0)
                 target.right_pointing_axis = Vector3(z=1.0)
             endpoint = profile.marker_endpoint(bimanual)
             publisher = self.create_publisher(PlanningTargetState, endpoint + '/state', qos)
