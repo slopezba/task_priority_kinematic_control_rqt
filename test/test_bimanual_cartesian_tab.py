@@ -134,7 +134,6 @@ class CartesianTabTest(unittest.TestCase):
         self.assertEqual(goal.velocity_scaling, 0.1)
         self.assertEqual(goal.acceleration_scaling, 0.05)
         self.assertEqual(goal.facing_orientation_fraction, 0.4)
-        self.assertEqual(goal.execution_backend, "facing")
         self.assertFalse(goal.execute)
         self.tab.roll_edit.setText("0.5")
         self.assertEqual(self.tab._goal_from_fields().roll_angle, 0.5)
@@ -170,25 +169,15 @@ class CartesianTabTest(unittest.TestCase):
         self.assertEqual(goal.velocity_scaling, 0.0)
         self.assertEqual(goal.acceleration_scaling, 0.05)
 
-    def test_custom_action_endpoint_and_facing_backend_are_used(self):
+    def test_custom_action_endpoint_is_used(self):
         self.tab.action_edit.setText("/other_robot/cartesian_plan")
         self.tab.execute_checkbox.setChecked(True)
-        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("facing"))
         self.tab.send_button.click()
         module.ActionClient.assert_called_once_with(
             self.node, PlanBimanualCartesianTrajectory, "/other_robot/cartesian_plan")
         goal = self.client.send_goal_async.call_args.args[0]
-        self.assertEqual(goal.execution_backend, "facing")
         self.assertTrue(goal.execute)
         self.node.create_client.assert_not_called()
-
-    def test_whole_trajectory_optimization_requires_the_facing_backend(self):
-        self.tab.optimize_checkbox.setChecked(True)
-        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("controller"))
-        with self.assertRaises(ValueError):
-            self.tab._goal_from_fields()
-        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("facing"))
-        self.assertTrue(self.tab._goal_from_fields().optimize_trajectory_nominal)
 
     def test_whole_trajectory_optimization_forces_and_locks_stpik(self):
         self.tab.stpik_checkbox.setChecked(False)
@@ -225,23 +214,7 @@ class CartesianTabTest(unittest.TestCase):
         self.assertFalse(self.tab.predictive_checkbox.isChecked())
         self.assertFalse(self.tab._goal_from_fields().use_predictive_local_planner)
 
-    def test_predictive_planner_accepts_server_default_and_is_cleared_by_other_backends(self):
-        self.tab.optimize_checkbox.click()
-        self.tab.predictive_checkbox.click()
-        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData(""))
-        self.assertTrue(self.tab.predictive_checkbox.isEnabled())
-        self.assertTrue(self.tab._goal_from_fields().use_predictive_local_planner)
-        for backend in ("controller", "task"):
-            with self.subTest(backend=backend):
-                self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData(backend))
-                self.assertFalse(self.tab.predictive_checkbox.isEnabled())
-                self.assertFalse(self.tab.predictive_checkbox.isChecked())
-                self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("facing"))
-                self.assertTrue(self.tab.predictive_checkbox.isEnabled())
-                self.assertFalse(self.tab._goal_from_fields().use_predictive_local_planner)
-                self.tab.predictive_checkbox.click()
-
-    def test_initial_posture_requires_facing_and_forces_stpik(self):
+    def test_initial_posture_forces_stpik(self):
         self.assertFalse(self.tab._goal_from_fields().optimize_initial_posture)
         self.tab.stpik_checkbox.setChecked(False)
         self.tab.posture_checkbox.click()
@@ -250,13 +223,7 @@ class CartesianTabTest(unittest.TestCase):
         self.assertTrue(goal.use_stpik)
         self.assertFalse(self.tab.stpik_checkbox.isEnabled())
 
-        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("task"))
-        self.assertFalse(self.tab.posture_checkbox.isEnabled())
-        self.assertFalse(self.tab._goal_from_fields().optimize_initial_posture)
-        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData(""))
-        self.assertFalse(self.tab.posture_checkbox.isEnabled())
-        self.tab.backend_combo.setCurrentIndex(self.tab.backend_combo.findData("facing"))
-        self.assertTrue(self.tab.posture_checkbox.isEnabled())
+        self.tab.posture_checkbox.click()
         self.assertTrue(self.tab.stpik_checkbox.isEnabled())
 
     def test_initial_posture_and_whole_trajectory_are_exclusive(self):

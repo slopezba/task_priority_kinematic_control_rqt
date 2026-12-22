@@ -85,8 +85,8 @@ class BimanualCartesianTab(QWidget):
             "End-effectors facing: each tool axis points at the other tool, with the requested "
             "relative roll around the line between them and distance. Only the arm joints move. "
             "Angles are radians; zero tolerances remain strict; zero speed factors use server "
-            "defaults. Left/right arms and planning.weights are configured in the planner YAML. "
-            "Backend activation is manual."
+            "defaults. The left/right arms are configured in the planner YAML. "
+            "Controller activation is manual."
         )
         note.setWordWrap(True)
         form.addRow(note)
@@ -134,7 +134,7 @@ class BimanualCartesianTab(QWidget):
         for spin in (self.velocity_scaling_spin, self.acceleration_scaling_spin):
             spin.setDecimals(3)
             spin.setSpecialValueText("Server default")
-            spin.setToolTip("Geometric or joint limit factor (0.1 = 10%). Zero uses the server default.")
+            spin.setToolTip("Factor on the facing limits (0.1 = 10%). Zero uses the server default.")
         self.velocity_scaling_spin.setValue(0.1)
         self.acceleration_scaling_spin.setValue(0.05)
         # The minimum is the "server default" entry; every value from 0 on is sent as is.
@@ -162,35 +162,25 @@ class BimanualCartesianTab(QWidget):
         self.tolerance_ramp_spin.setToolTip(
             "Relaxes pointing and roll tolerances while the tools are close: 0 keeps them equal "
             "at every distance, 1 multiplies them up to 100 times (capped by the planner YAML)")
-        self.backend_combo = QComboBox()
-        for label, value in (("Server default", ""), ("Controller", "controller"),
-                             ("Task", "task"), ("Facing", "facing")):
-            self.backend_combo.addItem(label, value)
-        self.backend_combo.setToolTip(
-            "Facing streams a geometric reference to the pointing, roll and distance tasks. "
-            "Initial posture optimization also streams arm joints to robot_nominal. "
-            "Server default uses the planner's execution_backend parameter.")
-        self.backend_combo.setCurrentIndex(self.backend_combo.findData("facing"))
         self.execute_checkbox = QCheckBox("Execute after planning")
         self.execute_checkbox.setChecked(False)
         self.posture_checkbox = QCheckBox("Optimize initial posture")
         self.posture_checkbox.setToolTip(
             "Propose an arms-only starting posture for the facing trajectory. "
-            "Requires the Facing backend and STPIK.")
+            "Requires STPIK.")
         self.optimize_checkbox = QCheckBox("Optimize whole trajectory (robot_nominal)")
         self.optimize_checkbox.setToolTip(
-            "Whole-trajectory optimization requires the legacy combined facing plugin, "
-            "the Facing backend and STPIK. It is unavailable with the split facing tasks.")
+            "Optimize the joint trajectory with the Task Priority hierarchy and stream it to "
+            "robot_nominal. Requires STPIK.")
         self.predictive_checkbox = QCheckBox("Use Predictive Local Planner")
         self.predictive_checkbox.setToolTip(
-            "Use predictive recovery for this goal. Requires Facing, STPIK and "
+            "Use predictive recovery for this goal. Requires STPIK and "
             "whole-trajectory optimization.")
         self.stpik_checkbox = QCheckBox("Use STPIK")
         self.stpik_checkbox.setChecked(True)
         self.stpik_checkbox.setToolTip(
-            "Facing execution: simulate the facing hierarchy with STPIK before streaming. "
+            "Simulate the facing hierarchy with STPIK before streaming. "
             "Unchecked skips offline validation; execution still monitors tracking.")
-        self.backend_combo.currentIndexChanged.connect(lambda _index: self._update_controls())
         self.posture_checkbox.toggled.connect(
             lambda checked: self._optimize_changed(checked, self.optimize_checkbox))
         self.optimize_checkbox.toggled.connect(
@@ -215,7 +205,6 @@ class BimanualCartesianTab(QWidget):
         form.addRow("Planning Time [s]", self.planning_time_spin)
         form.addRow("Velocity Scaling [0..1]", self.velocity_scaling_spin)
         form.addRow("Acceleration Scaling [0..1]", self.acceleration_scaling_spin)
-        form.addRow("Execution Backend", self.backend_combo)
         form.addRow(self.posture_checkbox)
         form.addRow(self.optimize_checkbox)
         form.addRow(self.predictive_checkbox)
@@ -255,7 +244,7 @@ class BimanualCartesianTab(QWidget):
             self.distance_spin, self.pointing_tolerance_spin, self.roll_tolerance_spin,
             self.distance_tolerance_spin, self.read_pose_button, self.step_spin,
             self.planning_time_spin, self.velocity_scaling_spin, self.acceleration_scaling_spin,
-            self.backend_combo, self.execute_checkbox, self.optimize_checkbox, self.predictive_checkbox,
+            self.execute_checkbox, self.optimize_checkbox, self.predictive_checkbox,
             self.orientation_fraction_spin, self.phase_distance_spin, self.tolerance_ramp_spin,
         ]
         self._markers = PlanningMarkerEditor(self, form, bimanual=True, profile=profile)
@@ -322,16 +311,11 @@ class BimanualCartesianTab(QWidget):
             widget.setEnabled(editable)
         self.send_button.setEnabled(editable)
         if hasattr(self, "stpik_checkbox"):
-            backend = self.backend_combo.currentData()
-            facing_backend = backend in ("", "facing")
             optimize = self.optimize_checkbox.isChecked()
-            if backend != "facing":
-                self.posture_checkbox.setChecked(False)
-            if not (facing_backend and optimize):
+            if not optimize:
                 self.predictive_checkbox.setChecked(False)
-            self.posture_checkbox.setEnabled(editable and backend == "facing")
-            self.predictive_checkbox.setEnabled(editable and facing_backend and optimize)
-            self.stpik_checkbox.setEnabled(editable and facing_backend and not optimize
+            self.predictive_checkbox.setEnabled(editable and optimize)
+            self.stpik_checkbox.setEnabled(editable and not optimize
                                            and not self.posture_checkbox.isChecked())
         self.execute_button.setEnabled(
             self._waiting and self._goal_handle is not None and
@@ -403,19 +387,14 @@ class BimanualCartesianTab(QWidget):
         goal.planning_time = self.planning_time_spin.value()
         goal.velocity_scaling = self.velocity_scaling_spin.value()
         goal.acceleration_scaling = self.acceleration_scaling_spin.value()
-        goal.execution_backend = self.backend_combo.currentData() or ""
         goal.use_stpik = self.stpik_checkbox.isChecked()
         goal.execute = self.execute_checkbox.isChecked()
-        goal.optimize_initial_posture = (goal.execution_backend == "facing"
-                                         and self.posture_checkbox.isChecked())
+        goal.optimize_initial_posture = self.posture_checkbox.isChecked()
         goal.optimize_trajectory_nominal = self.optimize_checkbox.isChecked()
         goal.use_predictive_local_planner = (goal.optimize_trajectory_nominal
-                                             and goal.execution_backend in ("", "facing")
                                              and self.predictive_checkbox.isChecked())
         if goal.optimize_initial_posture or goal.use_predictive_local_planner:
             goal.use_stpik = True
-        if goal.optimize_trajectory_nominal and goal.execution_backend not in ("", "facing"):
-            raise ValueError("Optimize whole trajectory requires the Facing backend")
         return goal
 
     def _send_goal(self):

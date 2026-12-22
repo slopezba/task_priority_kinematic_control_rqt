@@ -58,89 +58,46 @@ restores the previous frame and leaves the coordinates intact. RQT sends a zero
 timestamp so the server resolves one current TF snapshot and fixes the target
 in the world before planning, even when it was entered in the moving base frame.
 
-Configure the server, select the arm and use **Refresh Arm Joints** if the catalog
-has not loaded. RQT reads `arms.<arm>.joint_names` from the server's parameter
-service; it displays the actual names and order, including arms with different
-joint counts. Sending is blocked until the catalog is valid. The parameter
-service is derived from **Execute Pending Service**, so update that endpoint
-when using a renamed server. Refresh can retry a pending metadata request.
-The **Pose** backend does not require a joint catalog.
-
 **Use STPIK** defaults to checked. It sends `use_stpik=true` in the Cartesian goal
-and enables isolated Task Priority validation when executing Pose. Unchecking it
+and enables isolated Task Priority validation. Unchecking it
 sends `false` and skips the offline check; live tracking supervision stays active.
-The checkbox is available for Pose and Server default, and is frozen after Send
-Goal, including while a plan is pending. Other backends ignore the field.
+The checkbox is frozen after Send Goal, including while a plan is pending.
 STPIK uses the goal's **Tool Path/Goal Tracking Tolerance** and **Goal Time Tolerance**
 directly, without an additional controller-side Cartesian error cap. A failed
 stall check reports position/orientation/both, requested and measured movement,
 error reduction and the configured minimum progress in action feedback.
 After updating this action interface, rebuild and restart RQT and the action server.
 
-The six base checkboxes default to off and the arm joint checkboxes default to
-on. The goal's `available_dofs` is `[x, y, z, roll, pitch, yaw, joints...]` in the
-server's joint order. Unchecked variables are locked to their initial values
-throughout the plan. Base axes always refer to the planning world frame; choosing
-a different target frame does not change the mask. Joint choices and tracking
-tolerances are retained by joint name when switching arms.
-
-Enabling a base DOF automatically selects **Task** and disables **Controller**.
-The task backend follows the base and arm trajectories with a shared start time.
-When all base DOFs are off, arm-only goals can use either backend. The panel never
-switches controllers; start the task-priority controller before execution.
-
-Select **Pose** to plan only the end-effector path and stream Cartesian pose
+The server plans only the end-effector path and streams Cartesian pose
 references to the selected arm's `left_pose` or `right_pose` task. The configured
 task hierarchy resolves base and arm motion. These tasks and the planner use
 `cirtesub/alpha_left/standard_jaws_tool` and
 `cirtesub/alpha_right/standard_jaws_tool`, with references expressed in `world_ned`.
-Base/joint mobility controls, base limits and base/joint tracking tolerances are
-disabled and sent as empty arrays. Their saved values are restored when switching
-back to another backend. Tool path/goal tracking tolerances and the final settling
-allowance remain editable. Velocity/acceleration scaling applies to the server's
-Cartesian limits in this mode. Start the task-priority controller and enable the
-required tasks before executing. The geometric path does not check reachability
-or collisions in advance.
+Velocity/acceleration scaling applies to the server's Cartesian limits. Start the
+task-priority controller and enable the required tasks before executing. The
+geometric path does not check reachability or collisions in advance.
 
-Base maximum velocities and accelerations are editable for each axis (metres or
-radians per second and per second squared), initially `0.2` for XYZ and `0.3` for
-RPY. Bounds use the server defaults until **Override base position/orientation
-bounds** is checked. XYZ lower/upper bounds are offsets from the initial world
-position in metres; RPY bounds are absolute world angles in radians. The UI checks
-that every lower bound is no larger than its upper bound before dispatch. Pitch
-bounds stay inside `[-1.56, 1.56] rad` to avoid Euler singularities.
-
-**Planning Position/Orientation Tolerances** constrain the planned tool path.
-Separate path and goal tracking tolerances cover base, each joint and the tool,
-and **Goal Time Tolerance** controls the final settling allowance. Their initial
-values are base `0.05 m / 0.1 rad`, joints `0.05 rad` (or metres for prismatic
-joints), tool `0.002 m / 0.03 rad`, and `0.5 s`. Velocity/acceleration scaling
-applies to the jointly timed plan; base maximum limits remain separately editable.
+**Tool Path/Goal Tracking Tolerance** set the accepted tool error during and at the
+end of the path, and **Goal Time Tolerance** controls the final settling allowance.
+Their initial values are `0.02 m / 0.3 rad` and `0.5 s`. The server validates
+**Planning Position/Orientation Tolerances** and **Planning Time** but does not use them.
 
 Execution is unchecked by default and waits for **Execute Pending**. All goal
-controls are locked while planning, waiting or executing. Feedback includes
-base, joint and tool tracking errors, and the result also reports base waypoint
-count. Cancellation uses the shared action client, including late acceptance
-and panel shutdown. **Release Trajectory Hold** is an explicit controller
-service call to release trajectory ownership after the goal ends and restore
-manual tasks; it stays disabled while this tab has an active goal. Its endpoint
-defaults to `/cirtesub/alpha/controller/task_priority/release_cartesian_trajectory`.
-In **Pose**, pending execution and cancellation use the same action/services;
-feedback reports tool error and the result reports tool pose count. Cancellation
-holds the measured tool pose and restores the task's temporary settings. The
-trajectory release button is disabled because pose execution does not acquire
-joint/base trajectory ownership.
+controls are locked while planning, waiting or executing. Feedback reports the tool
+error and the result reports the tool pose count. Cancellation uses the shared
+action client, including late acceptance and panel shutdown; it holds the measured
+tool pose and restores the task's temporary settings.
 
 Launch all action servers and optionally the GUI with one command:
 
 ```bash
 ros2 launch sura_manipulation_actions manipulation_actions.launch.py \
-  execution_backend:=task use_rviz:=true use_rqt:=true
+  use_rviz:=true use_rqt:=true
 ros2 lifecycle set /plan_cartesian_trajectory_lifecycle_action_server configure
 ros2 lifecycle set /plan_cartesian_trajectory_lifecycle_action_server activate
 ```
 
-Robot bringup and backend activation stay with the operator. Rebuild the actions,
+Robot bringup and controller activation stay with the operator. Rebuild the actions,
 controller and RQT packages before using this extended interface, then restart
 the server, controller and RQT.
 
@@ -160,7 +117,7 @@ of `use_rqt`. Start the normal planning UI with:
 
 ```bash
 ros2 launch sura_manipulation_actions manipulation_actions.launch.py \
-  execution_backend:=task use_rviz:=true use_rqt:=true
+  use_rviz:=true use_rqt:=true
 ```
 
 Alternatively, start only the marker authority:
@@ -245,7 +202,7 @@ Launch that server first, with the robot/TF/joint states already available:
 
 ```bash
 ros2 launch sura_manipulation_actions manipulation_actions.launch.py \
-  execution_backend:=controller use_rviz:=true
+  use_rviz:=true
 ```
 
 Choose the **Left/Right Pointing Axis** of each tool, the **Roll** around the
@@ -254,36 +211,31 @@ line from the left tool to the right one (empty keeps the measured roll) and the
 from both tool poses at a common timestamp. The left and right arms are fixed by
 the planner YAML; tool frames must match the configured tips.
 
-Pointing, roll and distance tolerances apply to joint planning. Zero planning
-time or Cartesian step selects the server default. The **Facing** backend builds
-a geometric path with timed orientation and distance phases. With **Use STPIK**
+The server validates the pointing, roll and distance tolerances and **Planning Time**
+but does not use them; `execution.facing_*_tolerance` in its YAML apply. Zero
+Cartesian step selects the server default. The server builds a geometric path with timed orientation and distance phases. With **Use STPIK**
 checked, the planner simulates the controller hierarchy before streaming to
 `Facing_pointing`, `Facing_roll` and `Facing_distance`. The
 `Facing_max_distance` guard remains active with its configured limit.
 **Optimize initial posture** also streams a joint nominal to `robot_nominal`
-with the base masked. **Optimize whole trajectory (robot_nominal)** requires
-the legacy combined facing plugin.
+with the base masked. **Optimize whole trajectory (robot_nominal)** optimizes and
+streams the joint trajectory of the whole path.
 
-**Velocity Scaling** and **Acceleration Scaling** select the geometric or joint limit factors
+**Velocity Scaling** and **Acceleration Scaling** select the factors on the facing limits
 for each goal: `0.1` is 10 %, `0.05` is 5 %. Zero displays **Server default** and
 uses the corresponding YAML value. Velocity defaults to `0.1` and acceleration
 to `0.05` in the panel. These factors
-change the timing shown in RViz and sent to either backend; **Planning Time**
-is only the computation budget. Inputs are locked while a goal is active:
+change the timing shown in RViz and sent to the tasks. Inputs are locked while a goal is active:
 cancel the active goal, choose new factors and send another goal to change speed.
-Configure joint movement penalties in the server YAML with `planning.weights`.
-In Alpha the order is left e,d,c,b, then right e,d,c,b. A larger value discourages
-moving that joint away from its measured initial position; zero adds no penalty
-and does not lock it.
 Restart the server after editing its YAML and configure it again, or use cleanup,
 update the ROS parameter and configure. This discards any pending plan.
 Rebuild the action and RQT packages and restart clients to use this interface.
 
-**Send Goal** publishes desired tip paths for geometric facing or the planned robot trajectory in RViz. Execution is
+**Send Goal** publishes desired tip paths in RViz. Execution is
 unchecked by default: the goal remains in `waiting_for_execute`. Review the plan
 and click **Execute Pending**, or explicitly check **Execute after planning**
 before sending. The panel never activates tasks or switches controllers. If the
-backend is inactive, enable it manually and request execution again. **Cancel
+controller is inactive, enable it manually and request execution again. **Cancel
 Goal** cancels the owned goal, including an acceptance that arrives after the
 cancel click. Closing the panel also requests cancellation.
 

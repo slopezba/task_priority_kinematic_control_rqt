@@ -35,7 +35,6 @@ class RobotProfile(RobotSettings):
         self.task_topic_prefix = f"{self.task_namespace}/tasks"
         self.controller_node = f"{self.manager_topic}/task_priority_controller"
         self.output_topic = f"{self.task_namespace}/output"
-        self.release_service = f"{self.task_namespace}/release_cartesian_trajectory"
 
         control = self.profile.get("ros2_control", {})
         self._controllers = {}

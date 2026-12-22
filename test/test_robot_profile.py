@@ -24,7 +24,6 @@ def test_default_cirtesub_profile():
     assert robot.controller_node == "/cirtesub/alpha/controller/task_priority_controller"
     assert robot.task_topic_prefix == "/cirtesub/alpha/controller/task_priority/tasks"
     assert robot.output_topic == "/cirtesub/alpha/controller/task_priority/output"
-    assert robot.release_service == "/cirtesub/alpha/controller/task_priority/release_cartesian_trajectory"
     assert robot.manipulation("plan_joint_trajectory") == "/cirtesub/manipulation/plan_joint_trajectory"
     assert robot.marker_endpoint(False) == "/cirtesub/manipulation/planning_targets/cartesian"
     assert [robot.task_service(service) for service in SERVICES] == [
@@ -54,7 +53,6 @@ def test_girona500_profiles(description_profile, arms):
     assert robot.task_topic_prefix == f"{task_namespace}/tasks"
     assert robot.task("left_pose") == f"{task_namespace}/tasks/left_pose"
     assert robot.output_topic == f"{task_namespace}/output"
-    assert robot.release_service == f"{task_namespace}/release_cartesian_trajectory"
     assert [robot.task_service(service) for service in SERVICES] == [
         f"{task_namespace}/{service}" for service in SERVICES
     ]
