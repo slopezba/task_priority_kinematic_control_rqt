@@ -1167,14 +1167,6 @@ class TaskPriorityPanel(Plugin):
         return [0.0] * len(task.joint_names)
 
     def _pose_goal_frame_id(self, task_id):
-        status = self._task_statuses.get(task_id)
-        if status is not None and (
-            "EndEffectorsRelativePoseTask" in status.plugin
-            or "EndEffectorPlanRelativePoseTask" in status.plugin
-        ):
-            values = self._read_controller_parameters([f"tasks.{task_id}.reference_frame"])
-            if values and values[0].type == ParameterType.PARAMETER_STRING:
-                return values[0].string_value
         values = self._read_controller_parameters(["world_frame"])
         if values and values[0].type == ParameterType.PARAMETER_STRING:
             return values[0].string_value
@@ -1182,17 +1174,9 @@ class TaskPriorityPanel(Plugin):
 
     def _sync_pose_goal_fields(self, task_id):
         state = self._latest_task_states.get(task_id)
-        if state is not None and len(state.target) == 7:
-            target = list(state.target)
-        else:
-            values = self._read_controller_parameters([f"tasks.{task_id}.default_relative_pose"])
-            if values and values[0].type == ParameterType.PARAMETER_DOUBLE_ARRAY:
-                target = list(values[0].double_array_value)
-            else:
-                return
-
-        if len(target) != 7:
+        if state is None or len(state.target) != 7:
             return
+        target = list(state.target)
 
         self._goal_xyz.setText(
             ",".join(self._format_float(value, 4) for value in target[:3])
